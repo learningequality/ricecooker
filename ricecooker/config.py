@@ -210,6 +210,8 @@ SESSION = requests.Session()
 SESSION.mount("http://", ReconnectingAdapter())
 SESSION.mount("https://", ReconnectingAdapter())
 
+UPLOAD_SESSION = requests.Session()
+
 # Cache for filenames
 FILECACHE_DIRECTORY = os.getenv(
     "RICECOOKER_FILECACHE", os.path.join(CURRENT_CWD, ".ricecookerfilecache")
