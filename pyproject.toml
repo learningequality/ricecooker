@@ -36,7 +36,7 @@ dependencies = [
     "dictdiffer>=0.8.0",
     "Pillow==11.3.0",
     "colorlog>=4.1.0,<6.13",
-    "chardet==5.2.0",
+    "chardet==7.7.0",
     "pdf2image==1.17.0",
     "le-pycaption>=2.2.0a1",
     "EbookLib>=0.17.1",
