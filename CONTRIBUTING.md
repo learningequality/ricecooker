@@ -99,7 +99,7 @@ Here are the steps for setting up `ricecooker` for local development:
 
    Run the tests:
     ```
-    uv run --group test pytest
+    uv run --group test --extra google_drive pytest
     ```
 
    Run tests across all supported Python versions:
