@@ -53,7 +53,7 @@ upload to Kolibri Studio.
 Educators and content specialists can assist the developers by preparing a **spec sheet**
 for the content source that provides detailed guidance for how content should be
 structured and organized within the channel. The content specialist also plays a role
-during the channel [review process](reviewing_channels.md).
+during the channel [review process](../concepts/reviewing_channels.md).
 
 
 
