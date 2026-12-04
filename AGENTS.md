@@ -22,6 +22,7 @@ uvx prek run --all-files                                              # lint (th
 - **Test placement:** Pipeline tests go in `tests/pipeline/` — add to existing files like `test_convert.py` and `test_extract_metadata.py`. Do not create new test files.
 - **Validation logic:** Each handler implements only the validation its spec requires. Do not copy validation from other handlers (e.g., do not add HTML body parsing or empty-body checks unless the spec explicitly requires them).
 - **le_utils constants:** Always verify constants exist by running `python3 -c "from le_utils.constants import file_formats, format_presets; print(file_formats.CONSTANT_NAME); print(format_presets.CONSTANT_NAME)"`. Names are often non-obvious (e.g., `file_formats.HTML5_ARTICLE` for kpub, `format_presets.KPUB_ZIP` not `format_presets.KPUB`).
+- **Test and docs traps:** read `docs/developer/pitfalls.md` before writing tests or docs pages.
 
 ## Project Overview
 
