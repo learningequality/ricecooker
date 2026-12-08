@@ -233,6 +233,14 @@ def create_image_from_zip_screenshot(htmlfile, fpath_out, crop="smart"):
         raise ThumbnailGenerationError("Fail on zip {} {}".format(htmlfile, e))
 
 
+def pdfinfo_pages_unparseable(error):
+    # pdf2image 1.17.0 int()s every "Pages" line pdfinfo prints, keeping the last, and
+    # raises PDFPageCountError inside `except ValueError`: int()'s ValueError when a line
+    # failed to parse, a bare one when none was printed. Poppler before 26.07 prints
+    # Info-dict values raw, so a metadata value can print its own "Pages" line.
+    return isinstance(error.__context__, ValueError) and bool(error.__context__.args)
+
+
 def create_image_from_pdf_page(fpath_in, fpath_out, page_number=0, crop=None):
     """
     Create an image from the pdf at fpath_in and write result to fpath_out.

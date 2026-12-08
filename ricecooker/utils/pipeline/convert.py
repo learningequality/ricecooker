@@ -33,6 +33,8 @@ from pdf2image import pdfinfo_from_path
 from pdf2image.exceptions import PDFPageCountError
 from pdf2image.exceptions import PDFPopplerTimeoutError
 from PIL import Image
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 from ricecooker import config
 from ricecooker.config import LOGGER
@@ -43,6 +45,7 @@ from ricecooker.utils.audio import AudioEncoding
 from ricecooker.utils.audio import compress_audio
 from ricecooker.utils.caching import generate_key
 from ricecooker.utils.encodings import parse_xml
+from ricecooker.utils.images import pdfinfo_pages_unparseable
 from ricecooker.utils.images import resize_image
 from ricecooker.utils.imscp import collapse_single_children
 from ricecooker.utils.imscp import contained_path
@@ -974,16 +977,25 @@ class PDFValidationHandler(ExtensionMatchingHandler):
         try:
             pages = pdfinfo_from_path(path, timeout=self.TIMEOUT)["Pages"]
         except PDFPageCountError as e:
-            # poppler 26 exits with a page-range error on zero pages instead of reporting 0.
-            if "Invalid page count 0" not in str(e):
-                raise InvalidFileException(
-                    f"PDF did not pass validation: {_last_line(str(e))}"
-                )
-            pages = 0
+            # Every poppler version (21.11-26.12) exits 99 with empty stdout on a zero-page PDF.
+            if "Invalid page count 0" in str(e):
+                raise InvalidFileException("PDF has no pages")
+            error = f"PDF did not pass validation: {_last_line(str(e))}"
+            if not pdfinfo_pages_unparseable(e):
+                raise InvalidFileException(error)
         except PDFPopplerTimeoutError:
             raise InvalidFileException(
                 f"PDF did not pass validation: pdfinfo timed out after {self.TIMEOUT}s"
             )
+        else:
+            if pages:
+                return
+            error = "PDF has no pages"
+        try:
+            pages = len(PdfReader(path).pages)
+        # pypdf raises NotImplementedError for an encryption scheme it does not support.
+        except (PyPdfError, NotImplementedError):
+            raise InvalidFileException(error)
         if pages == 0:
             raise InvalidFileException("PDF has no pages")
 

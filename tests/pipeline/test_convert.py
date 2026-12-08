@@ -41,6 +41,10 @@ from lxml import etree
 from PIL import ExifTags
 from PIL import Image
 from PIL.ImageCms import ImageCmsProfile
+from pypdf import PdfWriter
+from pypdf.errors import PdfStreamError
+from pypdf.generic import IndirectObject
+from pypdf.generic import NameObject
 from vcr_config import my_vcr
 
 from pipeline.test_transfer import _video_info
@@ -79,6 +83,7 @@ from ricecooker.utils.pipeline.convert import HTML5ConversionHandler
 from ricecooker.utils.pipeline.convert import ImageConversionHandler
 from ricecooker.utils.pipeline.convert import KPUBConversionHandler
 from ricecooker.utils.pipeline.convert import PandocMissingError
+from ricecooker.utils.pipeline.convert import PDFValidationHandler
 from ricecooker.utils.pipeline.convert import VideoCompressionHandler
 from ricecooker.utils.pipeline.exceptions import ExpectedFileException
 from ricecooker.utils.pipeline.exceptions import InvalidFileException
@@ -1304,6 +1309,71 @@ def _make_source(tmpdir, ext, markdown):
             check=True,
         )
     return src
+
+
+class TestPDFValidation:
+    @pytest.mark.parametrize(
+        "pages, metadata, dangling_annots",
+        [
+            (
+                1,
+                {"/Title": "Chapter 1\nPages: x", "/Subject": "Chapter 1\nPages: x"},
+                False,
+            ),
+            (2, {"/GTS_PDFXVersion": "PDF/X-1a\nPages: 0"}, False),
+            (2, {"/Title": "Chapter 1\nPages: x"}, True),
+        ],
+        ids=["unparseable", "zero-after-page-count", "unparseable-with-warnings"],
+    )
+    def test_pages_line_in_metadata_passes(
+        self, tmp_path, pages, metadata, dangling_annots
+    ):
+        path = tmp_path / "doc.pdf"
+        writer = PdfWriter()
+        for _ in range(pages):
+            writer.add_blank_page(100, 100)
+        if dangling_annots:
+            # pdfinfo exits 0 but writes "Syntax Error: Invalid XRef entry 99" to stderr.
+            writer.pages[0][NameObject("/Annots")] = IndirectObject(99, 0, writer)
+        writer.add_metadata(metadata)
+        writer.write(path)
+
+        PDFValidationHandler().handle_file(str(path))
+
+    def test_pages_line_in_aes256_encrypted_pdf_passes(self, tmp_path):
+        path = tmp_path / "doc.pdf"
+        writer = PdfWriter()
+        writer.add_blank_page(100, 100)
+        writer.add_metadata({"/Title": "Chapter 1\nPages: x"})
+        writer.encrypt(user_password="", owner_password="own", algorithm="AES-256")
+        writer.write(path)
+
+        PDFValidationHandler().handle_file(str(path))
+
+    @pytest.mark.parametrize(
+        "error, failure",
+        [
+            (PdfStreamError("Stream has ended unexpectedly"), InvalidFileException),
+            (NotImplementedError("Encryption V=3 NOT supported"), InvalidFileException),
+            (KeyError("/Root"), KeyError),
+        ],
+        ids=["pypdf-error", "unsupported-encryption", "bug-propagates"],
+    )
+    def test_pypdf_failure_after_unparseable_pages_line(
+        self, tmp_path, monkeypatch, stub_on_path, error, failure
+    ):
+        path = tmp_path / "doc.pdf"
+        writer = PdfWriter()
+        writer.add_blank_page(100, 100)
+        writer.write(path)
+        stub_on_path("pdfinfo", 'echo "Pages: x"')
+
+        def raise_error(_path):
+            raise error
+
+        monkeypatch.setattr("ricecooker.utils.pipeline.convert.PdfReader", raise_error)
+        with pytest.raises(failure):
+            PDFValidationHandler().handle_file(str(path))
 
 
 class TestDocumentConversion:
