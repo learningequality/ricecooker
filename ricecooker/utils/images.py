@@ -8,9 +8,12 @@ from io import BytesIO
 
 import ebooklib.epub
 from pdf2image import convert_from_path
+from pdf2image.exceptions import PDFPageCountError
 from PIL import Image
 from PIL import ImageCms
 from PIL import ImageOps
+from pypdf import PdfReader
+from pypdf import PdfWriter
 
 from .thumbscropping import scale_and_crop
 from .zip import find_html_entrypoint
@@ -241,16 +244,37 @@ def pdfinfo_pages_unparseable(error):
     return isinstance(error.__context__, ValueError) and bool(error.__context__.args)
 
 
+def _render_pdf_page(fpath_in, page_number):
+    pdfinfo_error = None
+    try:
+        pages = convert_from_path(
+            fpath_in, 500, first_page=page_number, last_page=page_number + 1
+        )
+        if pages:
+            return pages[0]
+    except PDFPageCountError as e:
+        if not pdfinfo_pages_unparseable(e):
+            raise
+        pdfinfo_error = e
+    writer = PdfWriter()
+    try:
+        writer.add_page(PdfReader(fpath_in).pages[max(page_number, 1) - 1])
+    # pypdf raises assorted exception types on malformed input.
+    except Exception as e:
+        raise pdfinfo_error or e
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        page_path = os.path.join(tmp_dir, "page.pdf")
+        writer.write(page_path)
+        return convert_from_path(page_path, 500)[0]
+
+
 def create_image_from_pdf_page(fpath_in, fpath_out, page_number=0, crop=None):
     """
     Create an image from the pdf at fpath_in and write result to fpath_out.
     """
     try:
         assert fpath_in.endswith("pdf"), "File must be in pdf format"
-        pages = convert_from_path(
-            fpath_in, 500, first_page=page_number, last_page=page_number + 1
-        )
-        page = pages[0]
+        page = _render_pdf_page(fpath_in, page_number)
         # resize
         page = scale_and_crop_thumbnail(page, zoom=10, crop=crop)
         page.save(fpath_out, "PNG")
