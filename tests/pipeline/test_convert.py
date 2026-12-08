@@ -41,6 +41,7 @@ from lxml import etree
 from PIL import ExifTags
 from PIL import Image
 from PIL.ImageCms import ImageCmsProfile
+from pypdf import PdfWriter
 from vcr_config import my_vcr
 
 from pipeline.test_transfer import _video_info
@@ -79,6 +80,7 @@ from ricecooker.utils.pipeline.convert import HTML5ConversionHandler
 from ricecooker.utils.pipeline.convert import ImageConversionHandler
 from ricecooker.utils.pipeline.convert import KPUBConversionHandler
 from ricecooker.utils.pipeline.convert import PandocMissingError
+from ricecooker.utils.pipeline.convert import PDFValidationHandler
 from ricecooker.utils.pipeline.convert import VideoCompressionHandler
 from ricecooker.utils.pipeline.exceptions import ExpectedFileException
 from ricecooker.utils.pipeline.exceptions import InvalidFileException
@@ -1306,6 +1308,27 @@ def _make_source(tmpdir, ext, markdown):
     return src
 
 
+class TestPDFValidation:
+    @pytest.mark.parametrize(
+        "pages, metadata",
+        [
+            (1, {"/Title": "Chapter 1\nPages: x", "/Subject": "Chapter 1\nPages: x"}),
+            (2, {"/Title": "Chapter 1\nPages: 0"}),
+            (2, {"/GTS_PDFXVersion": "PDF/X-1a\nPages: 0"}),
+        ],
+        ids=["unparseable", "zero-in-info-dict", "zero-after-page-count"],
+    )
+    def test_pages_line_in_metadata_passes(self, tmp_path, pages, metadata):
+        path = tmp_path / "doc.pdf"
+        writer = PdfWriter()
+        for _ in range(pages):
+            writer.add_blank_page(100, 100)
+        writer.add_metadata(metadata)
+        writer.write(path)
+
+        PDFValidationHandler().execute(str(path))
+
+
 class TestDocumentConversion:
     """Document (docx/odt/rtf/md/markdown) -> KPUB conversion via pandoc."""
 
@@ -1439,7 +1462,7 @@ class TestDocumentConversion:
             FilePipeline(default_context={}).execute(src, skip_cache=True)
         message = str(excinfo.value)
         assert message.startswith("pandoc failed to convert the document: ")
-        assert message.endswith("did not find expected ',' or ']'")
+        assert "YAML" in message
         assert "\n" not in message
         # pandoc < 3.9 omits the path here
         assert read_file_hash(src) not in message

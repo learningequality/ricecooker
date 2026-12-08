@@ -137,15 +137,20 @@ class SubtitleConverter:
         if self.caption_set:
             return self.caption_set
 
+        first_error = None
         for reader in self.readers:
-            self.caption_set = reader.read(self.caption_str)
-            if self.caption_set is not None:
-                break
+            try:
+                caption_set = reader.read(self.caption_str)
+            except InvalidSubtitleFormatError as e:
+                first_error = first_error or e
+            else:
+                if caption_set is not None:
+                    break
         else:
-            self.caption_set = None
-            raise InvalidSubtitleFormatError(
+            raise first_error or InvalidSubtitleFormatError(
                 "Subtitle file is unsupported or unreadable"
             )
+        self.caption_set = caption_set
 
         if self.caption_set.is_empty():
             raise InvalidSubtitleLanguageError("Captions set is invalid")
