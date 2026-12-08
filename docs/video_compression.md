@@ -5,9 +5,9 @@ Importing video files into Kolibri requires special considerations about the fil
 size of the video resources that will be imported.
 
 Below are some general guidelines for importing video files:
-  - Use the `.mp4` file format (or `.webm`, see the WebM sections below)
-  - Use the `H.264` (a.k.a. `x264`) video codec to ensure video will play in web browsers
-  - Use the `aac` audio codec
+  - Use the `.mp4` file format (recommended) or the `.webm` file format (see the WebM sections below)
+  - For `.mp4` files, use the `H.264` (a.k.a. `x264`) video codec to ensure video will play in web browsers, and the `aac` audio codec
+  - For `.webm` files, use the `VP9` video codec and the `opus` or `vorbis` audio codec
   - Use compression
     - Short videos (5-10 mins long) should be roughly less than 15MB
     - Longer video lectures (1 hour long) should not be larger than 200MB
