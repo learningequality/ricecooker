@@ -6,6 +6,7 @@ both validate and convert files.
 import json
 import os
 import posixpath
+import re
 import shutil
 import subprocess
 import tempfile
@@ -29,9 +30,7 @@ from html5lib.html5parser import ParseError
 from le_utils.constants import file_formats
 from le_utils.constants import format_presets
 from lxml import etree
-from pdf2image import pdfinfo_from_path
-from pdf2image.exceptions import PDFPageCountError
-from pdf2image.exceptions import PDFPopplerTimeoutError
+from pdf2image.exceptions import PDFInfoNotInstalledError
 from PIL import Image
 
 from ricecooker import config
@@ -970,19 +969,32 @@ class PDFValidationHandler(ExtensionMatchingHandler):
 
     TIMEOUT = 60
 
+    # poppler before 26.07 prints Info-dict values raw, so a value can print its own "Pages:" line.
+    PAGES_LINE = re.compile(r"^JavaScript:[^\n]*\nPages:\s+(\d+)$", re.MULTILINE)
+
     def handle_file(self, path):
         try:
-            pages = pdfinfo_from_path(path, timeout=self.TIMEOUT)["Pages"]
-        except PDFPageCountError as e:
-            # poppler 26 exits with a page-range error on zero pages instead of reporting 0.
-            if "Invalid page count 0" not in str(e):
-                raise InvalidFileException(
-                    f"PDF did not pass validation: {_last_line(str(e))}"
-                )
+            result = subprocess.run(
+                ["pdfinfo", path],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=self.TIMEOUT,
+            )
+        except OSError:
+            raise PDFInfoNotInstalledError(
+                "Unable to get page count. Is poppler installed and in PATH?"
+            )
+        counts = self.PAGES_LINE.findall(result.stdout)
+        if counts:
+            pages = int(counts[-1])
+        # Every poppler version (21.11-26.12) exits 99 with empty stdout on a zero-page PDF.
+        elif "Invalid page count 0" in result.stderr:
             pages = 0
-        except PDFPopplerTimeoutError:
+        else:
             raise InvalidFileException(
-                f"PDF did not pass validation: pdfinfo timed out after {self.TIMEOUT}s"
+                f"PDF did not pass validation: {_last_line(result.stderr)}"
             )
         if pages == 0:
             raise InvalidFileException("PDF has no pages")
