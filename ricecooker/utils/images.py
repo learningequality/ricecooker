@@ -7,7 +7,6 @@ import zipfile
 from io import BytesIO
 
 import ebooklib.epub
-from pdf2image import convert_from_path
 from PIL import Image
 from PIL import ImageCms
 from PIL import ImageOps
@@ -239,13 +238,21 @@ def create_image_from_pdf_page(fpath_in, fpath_out, page_number=0, crop=None):
     """
     try:
         assert fpath_in.endswith("pdf"), "File must be in pdf format"
-        pages = convert_from_path(
-            fpath_in, 500, first_page=page_number, last_page=page_number + 1
-        )
-        page = pages[0]
-        # resize
-        page = scale_and_crop_thumbnail(page, zoom=10, crop=crop)
-        page.save(fpath_out, "PNG")
+        page = str(max(page_number, 1))
+        cmd = ["pdftoppm", "-r", "500", "-f", page, "-l", page, fpath_in]
+        result = subprocess.run(cmd, capture_output=True, timeout=60)
+        if result.returncode != 0:
+            stderr_lines = result.stderr.decode(errors="replace").strip().splitlines()
+            raise ThumbnailGenerationError(
+                "Fail on PDF {} {}".format(
+                    fpath_in, stderr_lines[-1] if stderr_lines else "unknown error"
+                )
+            )
+        with Image.open(BytesIO(result.stdout)) as img:
+            thumbnail = scale_and_crop_thumbnail(img, zoom=10, crop=crop)
+            thumbnail.save(fpath_out, "PNG")
+    except ThumbnailGenerationError:
+        raise
     except Exception as e:
         raise ThumbnailGenerationError("Fail on PDF {} {}".format(fpath_in, e))
 

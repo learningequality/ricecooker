@@ -313,6 +313,18 @@ class TestThumbnailGeneration(object):
         with PIL.Image.open(config.get_storage_path(filename)) as img:
             assert img.convert("RGBA").getchannel("A").getextrema()[0] == 255
 
+    def test_pdf_with_pages_line_in_title_gets_thumbnail(self, tmp_path):
+        pdf_path = str(tmp_path / "titled.pdf")
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=400)
+        writer.add_metadata({"/Title": "Chapter 1\nPages: see index"})
+        writer.write(pdf_path)
+
+        filename = ExtractedPdfThumbnailFile(pdf_path).process_file()
+
+        assert filename is not None
+        assert config.FAILED_FILES == []
+
     # ERROR PATHS
     ############################################################################
 
@@ -332,6 +344,7 @@ class TestThumbnailGeneration(object):
         assert result is None, "expected None result for invalid PDF"
         assert len(config.FAILED_FILES) == 1, "expected one failed file"
         assert thumbnail_file.filename is None, "filename should remain None"
+        assert "Syntax Error" in thumbnail_file.error
 
     def test_non_existent_epub_fails(self):
         non_existent_path = "does/not/exist.epub"
