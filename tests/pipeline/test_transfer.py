@@ -1321,7 +1321,7 @@ class DummyPassthroughHandler(FileHandler):
     the file but returns the original URL as the path.
     """
 
-    def should_handle(self, path: str) -> bool:
+    def should_handle(self, path: str, context=None) -> bool:
         return path.startswith("http://dummy-test-url.com")
 
     def handle_file(self, path, **kwargs):
@@ -2304,26 +2304,43 @@ def _failing_source(status):
     return respond
 
 
-def _render_disk_pipeline():
+def _render_disk_pipeline(default_context=None):
     return FilePipeline(
         children=[
             DownloadStageHandler(
                 children=[SingleFileRenderHandler(), DiskResourceHandler()]
             )
-        ]
+        ],
+        default_context=default_context,
     )
+
+
+def _lesson_node(url, pipeline, context=None):
+    return ContentNode(
+        source_id="lesson",
+        title="Lesson",
+        license=get_license(licenses.CC_BY, copyright_holder="Holder"),
+        uri=url,
+        pipeline=pipeline,
+        context=context,
+    )
+
+
+def _render(monkeypatch, url, context=None, default_context=None):
+    _fake_http(monkeypatch, lambda *args: _response(200, "text/html"))
+    with patch(
+        "ricecooker.utils.pipeline.transfer.render_page",
+        side_effect=fake_render_page(),
+    ):
+        return _render_disk_pipeline(default_context).execute(
+            url, context=context, skip_cache=True
+        )
 
 
 @pytest.mark.parametrize("status", [None, 404])
 def test_failed_probe_without_catch_all_invalidates_node(monkeypatch, status):
     _fake_http(monkeypatch, _failing_source(status))
-    node = ContentNode(
-        source_id="lesson",
-        title="Lesson",
-        license=get_license(licenses.CC_BY, copyright_holder="Holder"),
-        uri="https://down.example/lesson",
-        pipeline=_render_disk_pipeline(),
-    )
+    node = _lesson_node("https://down.example/lesson", _render_disk_pipeline())
     with pytest.raises(InvalidNodeException, match="cannot handle uri"):
         node.validate()
 
@@ -2331,17 +2348,62 @@ def test_failed_probe_without_catch_all_invalidates_node(monkeypatch, status):
 @pytest.mark.parametrize("status", [None, 404, 503])
 def test_failed_probe_without_catch_all_serves_cached_render(monkeypatch, status):
     url = "https://site.example/lesson"
-    _fake_http(monkeypatch, lambda *args: _response(200, "text/html"))
-    with patch(
-        "ricecooker.utils.pipeline.transfer.render_page",
-        side_effect=fake_render_page(),
-    ):
-        first = _render_disk_pipeline().execute(url, skip_cache=True)
+    first = _render(monkeypatch, url)
     methods = _fake_http(monkeypatch, _failing_source(status))
     pipeline = _render_disk_pipeline()
     assert pipeline.should_handle(url)
     second = pipeline.execute(url)
     assert second[0].path == first[0].path
+    assert methods == []
+
+
+_RENDER_CONTEXTS = [
+    ("depth-context.example", {"crawl_max_depth": 2}, None),
+    ("header-context.example", {"http_headers": {"X-Api-Key": "k"}}, None),
+    ("default-context.example", None, {"crawl_max_depth": 2}),
+]
+
+
+@pytest.mark.parametrize("host, context, default_context", _RENDER_CONTEXTS)
+def test_failed_probe_serves_render_cached_under_its_context(
+    monkeypatch, host, context, default_context
+):
+    url = f"https://{host}/lesson"
+    first = _render(monkeypatch, url, context, default_context)
+    methods = _fake_http(monkeypatch, _failing_source(503))
+    pipeline = _render_disk_pipeline(default_context)
+    _lesson_node(url, pipeline, context).validate()
+    second = pipeline.execute(url, context=context)
+    assert second[0].path == first[0].path
+    assert methods == []
+
+
+def test_update_rerun_ignores_render_cached_under_its_context(monkeypatch):
+    url = "https://depth-context.example/update"
+    context = {"crawl_max_depth": 2}
+    _render(monkeypatch, url, context, None)
+    _fake_http(monkeypatch, _failing_source(503))
+    with pytest.raises(ExpectedFileException, match="503"):
+        _render_disk_pipeline(None).execute(url, context=context, skip_cache=True)
+
+
+def test_disabled_render_ignores_cached_render(monkeypatch):
+    url = "https://norender-cached.example/lesson"
+    _render(monkeypatch, url)
+    _fake_http(monkeypatch, _failing_source(503))
+    with pytest.raises(InvalidFileException):
+        _render_disk_pipeline().execute(url, context={"render_html": False})
+
+
+def test_disabled_render_does_not_probe(monkeypatch):
+    methods = _fake_http(monkeypatch, lambda *args: _response(200, "text/html"))
+    stage = DownloadStageHandler(
+        children=[SingleFileRenderHandler(), DiskResourceHandler()]
+    )
+    with pytest.raises(InvalidFileException):
+        stage.should_handle(
+            "https://norender.example/lesson", context={"render_html": False}
+        )
     assert methods == []
 
 

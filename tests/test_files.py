@@ -2278,7 +2278,7 @@ def test_url_subtitle_type_beats_subtitlesformat(subtitle_server):
 
 def test_subtitle_file_uses_chef_pipeline(monkeypatch):
     class ChefSubtitleHandler(FileHandler):
-        def should_handle(self, path):
+        def should_handle(self, path, context=None):
             return path.startswith("chef-subs://")
 
         def handle_file(self, path):
@@ -2309,7 +2309,7 @@ def test_subtitle_file_uses_chef_pipeline(monkeypatch):
 
 def test_pipeline_output_without_extension_fails_the_file(monkeypatch):
     class ExtensionlessHandler(FileHandler):
-        def should_handle(self, path):
+        def should_handle(self, path, context=None):
             return path.startswith("drive-like://")
 
         def handle_file(self, path):

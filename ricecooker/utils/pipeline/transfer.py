@@ -54,7 +54,6 @@ from .convert import ConversionStageHandler
 from .convert import SubtitleConversionHandler
 from .convert import VideoCompressionHandler
 from .file_handler import FileHandler
-from .file_handler import Handler
 from .file_handler import StageHandler
 
 
@@ -95,7 +94,7 @@ class DiskResourceHandler(DeclaredExtMixin, FileHandler):
 
         return path
 
-    def should_handle(self, path):
+    def should_handle(self, path, context=None):
         return os.path.exists(self._normalize_path(path))
 
     def cached_file_outdated(self, path, filename):
@@ -164,7 +163,7 @@ class WebResourceHandler(FileHandler):
                 probe.non_page = False
         return probe.non_page
 
-    def should_handle(self, url):
+    def should_handle(self, url, context=None):
         """Check if this handler should handle the given URL"""
         try:
             parsed = urlparse(url)
@@ -527,8 +526,8 @@ class YoutubeDownloadHandler(WebResourceHandler):
             return False
         return ext not in VideoCompressionHandler.EXTENSIONS
 
-    def should_handle(self, url):
-        if not super().should_handle(url) or self._has_non_video_ext(url):
+    def should_handle(self, url, context=None):
+        if not super().should_handle(url, context) or self._has_non_video_ext(url):
             return False
         if url not in self._should_handle_cache:
             self._should_handle_cache[url] = any(
@@ -960,7 +959,7 @@ class GoogleDriveHandler(WebResourceHandler):
 
 
 class Base64FileHandler(FileHandler):
-    def should_handle(self, path: str) -> bool:
+    def should_handle(self, path: str, context: Optional[Dict] = None) -> bool:
         return bool(get_base64_data_uri(path))
 
     def get_cache_key(self, path: str) -> str:
@@ -989,11 +988,15 @@ class SingleFileRenderContextMetadata(ContextMetadata):
     crawl_rewrite_rule: Optional[str] = None
     browser_executable_path: Optional[str] = None
     # Auth for login-walled targets, forwarded to single-file's
-    # --browser-cookies-file / --http-header. The probe in should_handle has
-    # no per-URL context, so it authenticates separately via config.DOWNLOAD_SESSION.
+    # --browser-cookies-file / --http-header. The probe in should_handle
+    # authenticates only via config.DOWNLOAD_SESSION.
     browser_cookies_file: Optional[str] = None
     http_headers: Optional[Dict[str, str]] = None
     rejected_default_ext: Optional[str] = None
+
+
+def _renders_html(context):
+    return (context or {}).get("render_html", True)
 
 
 class SingleFileRenderHandler(WebResourceHandler):
@@ -1012,7 +1015,9 @@ class SingleFileRenderHandler(WebResourceHandler):
 
     REMOTE_PROBE = True
 
-    def should_handle(self, url: str) -> bool:
+    def should_handle(self, url: str, context: Optional[Dict] = None) -> bool:
+        if not _renders_html(context):
+            return False
         try:
             parsed = urlparse(url)
         except ValueError:
@@ -1022,6 +1027,13 @@ class SingleFileRenderHandler(WebResourceHandler):
         if self._content_type(url) not in self.HTML_CONTENT_TYPES:
             return False
         return not self._is_non_page(url)
+
+    def get_cached(
+        self, path: str, context: Optional[Dict] = None
+    ) -> list[FileMetadata]:
+        if not _renders_html(context):
+            return []
+        return super().get_cached(path, context)
 
     def get_cache_key(self, path, rejected_default_ext=None, **kwargs) -> str:
         # Include the crawl settings so two depths/scopes of the same URL do
@@ -1073,29 +1085,26 @@ class DownloadStageHandler(StageHandler):
                 child._probe_cache = probe_cache
 
     @staticmethod
-    def _claims(handler, path):
-        if handler.REMOTE_PROBE and handler.get_cached(path):
+    def _claims(handler, path, context):
+        if handler.REMOTE_PROBE and handler.get_cached(path, context):
             return True
         try:
-            return handler.should_handle(path)
+            return handler.should_handle(path, context)
         except ProbeError:
             return False
 
-    def should_handle(self, path: str) -> bool:
+    def should_handle(self, path: str, context: Optional[Dict] = None) -> bool:
         should_handle = any(
-            self._claims(handler, path)
-            for handler in sorted(self._children, key=lambda h: h.REMOTE_PROBE)
+            self._claims(handler, path, context)
+            for handler in sorted(
+                self.get_handlers(context), key=lambda h: h.REMOTE_PROBE
+            )
         )
         if not should_handle:
             # If we can't handle the specified path, we raise an error
             # to prevent further processing
             raise InvalidFileException(f"Could not handle download from {path}")
         return should_handle
-
-    def get_handlers(self, context: Optional[Dict] = None) -> list[Handler]:
-        if (context or {}).get("render_html", True):
-            return self._children
-        return [h for h in self._children if not isinstance(h, SingleFileRenderHandler)]
 
     def execute(
         self,

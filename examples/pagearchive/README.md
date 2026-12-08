@@ -50,11 +50,11 @@ context={
 
 These forward to single-file's `--browser-cookies-file` / `--http-header`.
 
-The HTML-detection HEAD probe runs in `should_handle`, which has no per-URL
-`context`, so it authenticates separately: it uses the shared
-`ricecooker.config.DOWNLOAD_SESSION` (the session every ricecooker download goes
-through). Authenticate that session once before running the chef and the probe
-carries the same credentials:
+The HTML-detection HEAD probe runs in `should_handle`, which does not send the
+per-URL `context`'s cookies or headers, so it authenticates separately: it uses
+the shared `ricecooker.config.DOWNLOAD_SESSION` (the session every ricecooker
+download goes through). Authenticate that session once before running the chef
+and the probe carries the same credentials:
 
 ```python
 from ricecooker import config

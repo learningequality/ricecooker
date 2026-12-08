@@ -1269,8 +1269,8 @@ class IMSCPConversionHandler(HTML5ConversionHandler):
     claims any ``.zip``.
     """
 
-    def should_handle(self, path):
-        if not super().should_handle(path):
+    def should_handle(self, path, context=None):
+        if not super().should_handle(path, context):
             return False
         try:
             with zipfile.ZipFile(path) as zf:

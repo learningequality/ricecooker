@@ -1087,7 +1087,7 @@ class ContentNode(TreeNode):
 
     def _validate_uri(self):
         try:
-            should_handle = self.pipeline.should_handle(self.uri)
+            should_handle = self.pipeline.should_handle(self.uri, self.context)
         except InvalidFileException:
             should_handle = False
         if not should_handle:

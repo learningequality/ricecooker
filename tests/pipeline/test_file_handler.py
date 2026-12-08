@@ -21,7 +21,7 @@ HIGH_RES_SAMPLE = sample_path("high_res_sample.mp4")
 class TestFileHandler(FileHandler):
     """Test implementation of FileHandler for testing purposes"""
 
-    def should_handle(self, path: str) -> bool:
+    def should_handle(self, path: str, context=None) -> bool:
         return True
 
     def handle_file(self, path, **kwargs):
@@ -52,7 +52,7 @@ class ThreadRaceTestHandler(FileHandler):
         super().__init__()
         self.barrier = threading.Barrier(2)  # Synchronize two threads
 
-    def should_handle(self, path: str) -> bool:
+    def should_handle(self, path: str, context=None) -> bool:
         return path.startswith("race-test://")
 
     def handle_file(self, path, **kwargs):
