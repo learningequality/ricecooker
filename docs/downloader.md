@@ -54,6 +54,8 @@ For pages behind a login, see
   with `ricecooker.utils.zip.create_predictable_zip` (see [Zipping a folder](htmlapps.md#zipping-a-folder))
   and pass its path as `uri`.
 - Custom `requests` session, archived pages → `browser_cookies_file` or `http_headers`.
+  On sites answering 401 or 403, also set `DOMAIN_AUTH_HEADERS` on your chef
+  or auth on `ricecooker.config.DOWNLOAD_SESSION`: the check for whether a URL is a page uses those.
 - Custom `requests` session, other downloads → `DOMAIN_AUTH_HEADERS` on your chef
   or `ricecooker.config.DOWNLOAD_SESSION`.
 

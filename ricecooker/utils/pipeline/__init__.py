@@ -74,16 +74,7 @@ class FilePipeline(CompositeHandler):
         super().__init__(children=children)
         self.default_context = default_context or {}
 
-    def execute(
-        self,
-        path: str,
-        context: Optional[Dict] = None,
-        skip_cache: Optional[bool] = False,
-        skip_download_cache: Optional[bool] = False,
-    ) -> list[FileMetadata]:
-        """
-        Execute the pipeline for a given file path.
-        """
+    def _merge_context(self, context):
         context = _recursive_update(deepcopy(self.default_context), context or {})
         if not (
             self.default_context.get("compress", True) and context.get("compress", True)
@@ -95,16 +86,44 @@ class FilePipeline(CompositeHandler):
                 for key in ("video_settings", "audio_settings")
                 if context.get(key, {}) != self.default_context.get(key, {})
             ]
+        return context
+
+    @staticmethod
+    def _stage_should_handle(handler, path, context):
+        if isinstance(handler, DownloadStageHandler):
+            return handler.should_handle(path, context=context)
+        return handler.should_handle(path)
+
+    def should_handle(self, path: str, context: Optional[Dict] = None) -> bool:
+        context = self._merge_context(context)
+        return any(
+            self._stage_should_handle(handler, path, context)
+            for handler in self._children
+        )
+
+    def execute(
+        self,
+        path: str,
+        context: Optional[Dict] = None,
+        skip_cache: Optional[bool] = False,
+        skip_download_cache: Optional[bool] = False,
+    ) -> list[FileMetadata]:
+        """
+        Execute the pipeline for a given file path.
+        """
+        context = self._merge_context(context)
         file_metadata_list = [FileMetadata(path=path)]
         for handler in self._children:
             updated_file_metadata_list = []
             for file_metadata in file_metadata_list:
-                if file_metadata.error is None and handler.should_handle(
-                    file_metadata.path
+                if file_metadata.error is not None:
+                    updated_file_metadata_list.append(file_metadata)
+                    continue
+                scoped_context = deepcopy(context)
+                scoped_context.update(file_metadata.to_dict())
+                if self._stage_should_handle(
+                    handler, file_metadata.path, scoped_context
                 ):
-                    # Pass in any context from the previous handler
-                    scoped_context = deepcopy(context)
-                    scoped_context.update(file_metadata.to_dict())
                     # Execute the handler and get the new list of metadata
                     try:
                         new_metadata_list = handler.execute(

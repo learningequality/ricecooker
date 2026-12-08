@@ -1073,18 +1073,20 @@ class DownloadStageHandler(StageHandler):
                 child._probe_cache = probe_cache
 
     @staticmethod
-    def _claims(handler, path):
-        if handler.REMOTE_PROBE and handler.get_cached(path):
+    def _claims(handler, path, context):
+        if handler.REMOTE_PROBE and handler.get_cached(path, context):
             return True
         try:
             return handler.should_handle(path)
         except ProbeError:
             return False
 
-    def should_handle(self, path: str) -> bool:
+    def should_handle(self, path: str, context: Optional[Dict] = None) -> bool:
         should_handle = any(
-            self._claims(handler, path)
-            for handler in sorted(self._children, key=lambda h: h.REMOTE_PROBE)
+            self._claims(handler, path, context)
+            for handler in sorted(
+                self.get_handlers(context), key=lambda h: h.REMOTE_PROBE
+            )
         )
         if not should_handle:
             # If we can't handle the specified path, we raise an error
