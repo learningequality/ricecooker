@@ -26,7 +26,7 @@ Channel Specs are an important aspect of the content integration process for two
    and the developer who will be writing the content integration script.
 
 2. It serves to define when the work is done.
-   Used as part of the [review process](reviewing_channels.md) to know when the
+   Used as part of the [review process](../concepts/reviewing_channels.md) to know when the
    channel is "Spec Compliant," i.e. the channel structure in Kolibri matches the blueprint.
 
 A Channel Spec document includes the following information:
