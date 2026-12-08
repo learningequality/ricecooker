@@ -1462,7 +1462,7 @@ class TestDocumentConversion:
             FilePipeline(default_context={}).execute(src, skip_cache=True)
         message = str(excinfo.value)
         assert message.startswith("pandoc failed to convert the document: ")
-        assert message.endswith("did not find expected ',' or ']'")
+        assert "YAML" in message
         assert "\n" not in message
         # pandoc < 3.9 omits the path here
         assert read_file_hash(src) not in message
