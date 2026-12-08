@@ -2202,6 +2202,41 @@ def test_raising_head_html_page_is_rendered(monkeypatch, url):
     assert methods == ["HEAD", "GET"]
 
 
+def test_rejected_head_video_page_downloads_without_get(monkeypatch):
+    methods = _fake_http(monkeypatch, lambda pool, method, url, headers: _response(405))
+    with (
+        fake_extractors({BBCIE: VIDEO}),
+        patch.object(yt_dlp.YoutubeDL, "dl", _fake_yt_dlp_download),
+    ):
+        result = DownloadStageHandler().execute(
+            "https://www.bbc.com/news/articles/c0nohead405", skip_cache=True
+        )
+    assert result[0].filename.endswith(".mp4")
+    assert methods == ["HEAD"]
+
+
+def test_failed_head_is_not_cached_for_video_page(monkeypatch):
+    heads = iter([_response(503), _response(200, "application/pdf")])
+
+    def respond(pool, method, url, headers):
+        if method == "HEAD":
+            return next(heads)
+        return _response(200, "application/pdf", b"%PDF-1.4\n")
+
+    methods = _fake_http(monkeypatch, respond)
+    url = "https://www.bbc.com/news/articles/c0headrecovers"
+    stage = DownloadStageHandler()
+    with (
+        fake_extractors({BBCIE: VIDEO}),
+        patch.object(yt_dlp.YoutubeDL, "dl", _fake_yt_dlp_download),
+    ):
+        video = stage.execute(url, skip_cache=True)
+        document = stage.execute(url, skip_cache=True)
+    assert video[0].filename.endswith(".mp4")
+    assert document[0].filename.endswith(".pdf")
+    assert methods == ["HEAD", "HEAD", "GET"]
+
+
 def test_probe_omits_context_http_headers(monkeypatch):
     sent = []
 
