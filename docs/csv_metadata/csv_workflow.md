@@ -23,4 +23,4 @@ The generic sushi chef script (`LineCook`) is then used to upload the channel.
 CSV Exercises
 -------------
 You can also use the CSV metadata workflow to upload simple exercises to Kolibri Studio.
-See [this doc](./csv_exercises.md) for the technical details about creating exercises.
+See [this doc](../csv_metadata/csv_exercises.md) for the technical details about creating exercises.

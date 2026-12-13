@@ -22,6 +22,7 @@ for line in sys.stdin:
 endef
 export PRINT_HELP_PYSCRIPT
 BROWSER := python -c "$$BROWSER_PYSCRIPT"
+UV_TEST := uv run --group test --extra google_drive
 
 help:
 	@python -c "$$PRINT_HELP_PYSCRIPT" < $(MAKEFILE_LIST)
@@ -52,12 +53,12 @@ lint: ## run linting with prek
 	uvx prek run --all-files
 
 test: clean-test ## run tests quickly with the default Python
-	uv run --group test pytest
+	$(UV_TEST) pytest
 
 test-all: clean-test ## run tests on every Python version
-	for py in 3.9 3.10 3.11 3.12 3.13; do \
+	for py in 3.10 3.11 3.12 3.13 3.14; do \
 		echo "Testing Python $$py"; \
-		uv run --python $$py --group test pytest || exit 1; \
+		$(UV_TEST) --python $$py pytest || exit 1; \
 	done
 
 integration-test:
@@ -69,7 +70,7 @@ integration-test:
 	CONTENTWORKSHOP_URL=https://studio.learningequality.org uv run python tests/test_chef_integration.py
 
 coverage: ## check code coverage quickly with the default Python
-	uv run --group test --with coverage sh -c "coverage run --source ricecooker -m pytest && coverage report -m && coverage html"
+	$(UV_TEST) --with coverage sh -c "coverage run --source ricecooker -m pytest && coverage report -m && coverage html"
 	$(BROWSER) htmlcov/index.html
 
 docsclean:

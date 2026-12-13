@@ -2719,7 +2719,7 @@ def test_unreadable_pdf_fails_only_that_file(name):
     assert pdf in config.FAILED_FILES
     assert pdf.error.startswith("PDF did not pass validation: ")
     assert "\n" not in pdf.error
-    assert config.STORAGE_DIRECTORY not in pdf.error
+    assert os.path.abspath(config.STORAGE_DIRECTORY) not in pdf.error
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="shell-script pdfinfo stub")
