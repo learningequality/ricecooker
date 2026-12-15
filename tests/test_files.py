@@ -1932,6 +1932,140 @@ def test_non_utf8_subtitle_converts_in_its_encoding(tmp_path):
         assert "Café" in f.read()
 
 
+_CYRILLIC_WITH_MIXED_WORDS = (
+    "Сегодня мы изучаем математику и физику. Учитель объясняет новую тему. " * 4
+    + "Мы изучаем гeoметрию на iPadе."
+)
+# chardet 7.7.0 names MacRoman for this cp1252 text.
+_PORTUGUESE_NAMED_MACROMAN = (
+    "há of você the for the student that of this em by com was número this "
+    "português in e há at class professor that with with that was a for on lesson "
+    "em at to of this was at às to to in matemática from em class há que by that "
+    "que by ciência"
+)
+# chardet 7.7.0 names MacRoman above MINIMUM_THRESHOLD for this cp1252 text.
+_PORTUGUESE_EDGE_ACCENTS_NAMED_MACROMAN = (
+    "the teacher said você está in the class. the student said só às até in the "
+    "lesson. it is já há é for this lesson. that was the class with the teacher. "
+    "from the student to the teacher at the lesson. "
+) * 2
+
+
+@pytest.mark.parametrize(
+    "codec, text, expected",
+    [
+        pytest.param(
+            "cp1252", "«\xa0Ça va\xa0?\xa0»", None, id="low-confidence-legacy"
+        ),
+        pytest.param(
+            "cp1252", "Bienvenue à la classe", None, id="lone-letter-confident-legacy"
+        ),
+        pytest.param(
+            "cp1252", "Isso é bom", None, id="lone-letter-low-confidence-modern"
+        ),
+        pytest.param("cp1252", "È", None, id="lone-letter-alone"),
+        pytest.param(
+            "cp1252", "lezione però di", None, id="confident-modern-mixed-word"
+        ),
+        pytest.param("cp1252", "üç ve", None, id="latin-majority"),
+        pytest.param("cp1252", "1990–’95", None, id="two-byte-punctuation"),
+        pytest.param("cp1252", "½–¼", None, id="halfwidth-pair"),
+        pytest.param("cp1251", "Да.", None, id="short-cyrillic"),
+        pytest.param("cp1251", "Я и ты", None, id="cyrillic-recovered"),
+        pytest.param(
+            "cp1251",
+            "Сегодня мы изучаем математику и физику на iPadе.",
+            None,
+            id="cyrillic-with-latin-word",
+        ),
+        pytest.param("cp1251", "<i>Я и ты</i>", "Я и ты", id="tagged-cyrillic"),
+        pytest.param(
+            "cp1251",
+            '<font color="yellow">Да</font>',
+            "Да",
+            id="tagged-short-cyrillic",
+        ),
+        pytest.param("gbk", "第1课", None, id="short-chinese"),
+        pytest.param("gbk", "使用Python编程", None, id="chinese-with-latin-word"),
+        pytest.param("cp932", "Webページの作り方", None, id="japanese-with-latin-word"),
+        pytest.param("cp874", "ที่นี่", None, id="thai-marks"),
+        pytest.param("iso8859-5", "книга учитель", None, id="short-iso8859-5"),
+        pytest.param("cp866", "Привет учитель", None, id="short-cp866"),
+        pytest.param("cp1252", "für et frère", None, id="short-macroman-guess"),
+        pytest.param(
+            "cp1252",
+            "Aprenda Python™ e Java™ com o professor",
+            None,
+            id="symbol-macroman-reads-as-letter",
+        ),
+        pytest.param(
+            "mac-roman",
+            "Le garçon et la fille étudient à l’école.",
+            None,
+            id="short-macroman",
+        ),
+        pytest.param(
+            "iso8859-5", _CYRILLIC_WITH_MIXED_WORDS, None, id="long-iso8859-5"
+        ),
+        pytest.param(
+            "mac-cyrillic", _CYRILLIC_WITH_MIXED_WORDS, None, id="long-mac-cyrillic"
+        ),
+        pytest.param("cp866", _CYRILLIC_WITH_MIXED_WORDS, None, id="long-cp866"),
+        pytest.param(
+            "mac-roman",
+            "Le garçon et la fille étudient à l’école. " * 8,
+            None,
+            id="mac-roman-fr",
+        ),
+        pytest.param(
+            "mac-roman",
+            "Die Schüler lernen heute über die Größe der Fläche. " * 8,
+            None,
+            id="mac-roman-de",
+        ),
+        pytest.param(
+            "mac-roman",
+            "¿Qué día es hoy? El niño también lee la lección de matemáticas "
+            "con el señor. " * 6,
+            None,
+            id="mac-roman-es",
+        ),
+        # chardet 7.7.0 names MacRoman above MINIMUM_THRESHOLD for this one.
+        pytest.param(
+            "mac-roman",
+            "O aluno do 1 ano estuda a lição n 3 com a professora. " * 30,
+            None,
+            id="mac-roman-pt-confident",
+        ),
+        pytest.param(
+            "cp1252", _PORTUGUESE_NAMED_MACROMAN, None, id="cp1252-named-macroman"
+        ),
+        pytest.param(
+            "cp1252",
+            _PORTUGUESE_EDGE_ACCENTS_NAMED_MACROMAN,
+            None,
+            id="cp1252-edge-accents-named-macroman",
+        ),
+        pytest.param("cp1252", "¿Y usted? ¿Y ella?", None, id="cp1252-named-cp949"),
+        pytest.param("cp1252", "¿Por si es", None, id="cp1252-inverted-question"),
+        pytest.param("utf-16", "The change Δx is small", None, id="utf-16-greek"),
+        pytest.param("utf-16", "Esta é a 1ª aula", None, id="utf-16-latin"),
+        pytest.param("utf-32", "The cell is 10 µm wide", None, id="utf-32"),
+    ],
+)
+def test_subtitle_converts_in_its_encoding(tmp_path, codec, text, expected):
+    path = tmp_path / "c.srt"
+    path.write_bytes(
+        "1\n00:00:01,000 --> 00:00:02,000\n{}\n".format(text).encode(codec)
+    )
+
+    filename = SubtitleFile(str(path), language="en").process_file()
+
+    assert filename.endswith(".vtt")
+    with open(config.get_storage_path(filename), encoding="utf-8") as f:
+        assert (expected or text) in f.read()
+
+
 def test_utf8_subtitle_with_bom_converts(tmp_path):
     path = tmp_path / "bom.srt"
     path.write_bytes(b"\xef\xbb\xbf1\n00:00:01,000 --> 00:00:02,000\nCaf\xc3\xa9\n")
@@ -1955,6 +2089,39 @@ def test_undecodable_subtitle_fails_only_that_file(tmp_path):
     assert subtitle.process_file() is None
     assert "not readable in" in subtitle.error
     assert subtitle in config.FAILED_FILES
+
+
+@pytest.mark.parametrize(
+    "cue",
+    [
+        pytest.param(b"\xe9\x81l\xe8ve", id="cp932"),
+        pytest.param(b"l\x81\xe0", id="windows-1251"),
+        pytest.param(b"cr\xe8m\x81e \xe9l\xe8ve", id="cp932-two-words"),
+        pytest.param(
+            _PORTUGUESE_NAMED_MACROMAN.encode("cp1252") + b" \x81", id="mac-roman"
+        ),
+        pytest.param(
+            _PORTUGUESE_EDGE_ACCENTS_NAMED_MACROMAN.encode("cp1252") + b" \x81",
+            id="mac-roman-edge-accents",
+        ),
+        pytest.param(
+            "to in “quoted” student that".encode("cp1252") + b"\x81",
+            id="mac-roman-curly-quotes",
+        ),
+        pytest.param(
+            "Aprenda Python™ e Java™ com o professor".encode("cp1252") + b"\x81",
+            id="mac-roman-symbol-as-letter",
+        ),
+    ],
+)
+def test_undecodable_subtitle_misread_as_legacy_fails(tmp_path, cue):
+    path = tmp_path / "c.srt"
+    path.write_bytes(b"1\n00:00:01,000 --> 00:00:02,000\n" + cue + b"\n")
+
+    subtitle = SubtitleFile(str(path), language="en")
+
+    assert subtitle.process_file() is None
+    assert "not readable in" in subtitle.error
 
 
 def test_multi_language_subtitle_converts_each_language(tmp_path):
