@@ -52,7 +52,7 @@ class Handler(ABC):
         return node
 
     @abstractmethod
-    def should_handle(self, path: str) -> bool:
+    def should_handle(self, path: str, context: Optional[Dict] = None) -> bool:
         """Check if this handler should handle the given path"""
         pass
 
@@ -347,7 +347,7 @@ class ExtensionMatchingHandler(FileHandler):
     def EXTENSIONS(self) -> set[str]:
         pass
 
-    def should_handle(self, path: str) -> bool:
+    def should_handle(self, path: str, context: Optional[Dict] = None) -> bool:
         try:
             ext = extract_path_ext(path)
         except ValueError:
@@ -366,8 +366,8 @@ class CompositeHandler(Handler):
             children = [child() for child in self.DEFAULT_CHILDREN]
         self._children = [self.add_child(handler) for handler in children]
 
-    def should_handle(self, path: str) -> bool:
-        return any(handler.should_handle(path) for handler in self._children)
+    def should_handle(self, path: str, context: Optional[Dict] = None) -> bool:
+        return any(handler.should_handle(path, context) for handler in self._children)
 
     def add_child(self, child):
         child.parent = self
@@ -396,12 +396,17 @@ class FirstHandlerOnly(CompositeHandler):
                 if cached:
                     return cached
             try:
-                claimed = handler.should_handle(path)
+                claimed = handler.should_handle(path, context)
             except ProbeError:
                 if skip_cache:
                     raise
                 fallback = next(
-                    (h for h in handlers[index + 1 :] if h.should_handle(path)), None
+                    (
+                        h
+                        for h in handlers[index + 1 :]
+                        if h.should_handle(path, context)
+                    ),
+                    None,
                 )
                 cached = fallback.get_cached(path, context) if fallback else []
                 if not cached:

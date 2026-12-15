@@ -789,8 +789,12 @@ def test_known_extension_outside_allowed_formats_fails_before_processing(
             "https://s.example/sub?id=srt",
             b"1\n00:00:00,000 --> 00:00:01,000\nHi\n",
         ),
+        (
+            "https://s.example/sub?id=srt-quoting-webvtt",
+            b"1\n00:00:01,000 --> 00:00:02,000\nSave as WEBVTT\n",
+        ),
     ],
-    ids=["vtt", "srt"],
+    ids=["vtt", "srt", "srt-quoting-webvtt"],
 )
 def test_extensionless_subtitle_url_processes_to_vtt(url, body):
     with fake_download_session({url: body}, {url: "text/plain"}):
@@ -798,6 +802,8 @@ def test_extensionless_subtitle_url_processes_to_vtt(url, body):
         filename = sub.process_file()
     assert sub.error is None
     assert filename.endswith(".vtt")
+    with open(config.get_storage_path(filename), encoding="utf-8") as f:
+        assert body.decode().splitlines()[-1] in f.read()
 
 
 def _process_download(
@@ -1971,6 +1977,21 @@ _TTML = '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>{}</div></body></tt>'
 _SAMI = '<SAMI><HEAD><STYLE TYPE="text/css"><!-- {} --></STYLE></HEAD><BODY><SYNC Start=0><P Class=ENUSCC>x</SAMI>'
 
 
+def test_ttml_subtitle_quoting_webvtt_converts(tmp_path):
+    path = tmp_path / "w.ttml"
+    path.write_text(
+        _TTML.format('<p begin="00:00:01.000" end="00:00:02.000">Save as WEBVTT</p>'),
+        encoding="utf-8",
+    )
+
+    subtitle = SubtitleFile(str(path), language="en")
+    filename = subtitle.process_file()
+
+    assert subtitle.error is None
+    with open(config.get_storage_path(filename), encoding="utf-8") as f:
+        assert "Save as WEBVTT" in f.read()
+
+
 @pytest.mark.parametrize(
     "name, contents",
     [
@@ -2257,7 +2278,7 @@ def test_url_subtitle_type_beats_subtitlesformat(subtitle_server):
 
 def test_subtitle_file_uses_chef_pipeline(monkeypatch):
     class ChefSubtitleHandler(FileHandler):
-        def should_handle(self, path):
+        def should_handle(self, path, context=None):
             return path.startswith("chef-subs://")
 
         def handle_file(self, path):
@@ -2288,7 +2309,7 @@ def test_subtitle_file_uses_chef_pipeline(monkeypatch):
 
 def test_pipeline_output_without_extension_fails_the_file(monkeypatch):
     class ExtensionlessHandler(FileHandler):
-        def should_handle(self, path):
+        def should_handle(self, path, context=None):
             return path.startswith("drive-like://")
 
         def handle_file(self, path):

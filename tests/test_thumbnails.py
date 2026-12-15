@@ -6,6 +6,8 @@ from conftest import assert_letterboxed_png
 from le_utils.constants import format_presets
 from le_utils.constants import licenses
 from pypdf import PdfWriter
+from pypdf.generic import IndirectObject
+from pypdf.generic import NameObject
 from test_tree import thumbnail_path  # noqa F401
 from test_tree import thumbnail_path_jpg  # noqa F401
 from test_videos import _clear_ricecookerfilecache
@@ -313,6 +315,33 @@ class TestThumbnailGeneration(object):
         with PIL.Image.open(config.get_storage_path(filename)) as img:
             assert img.convert("RGBA").getchannel("A").getextrema()[0] == 255
 
+    @pytest.mark.parametrize(
+        "metadata, dangling_annots",
+        [
+            ({"/Title": "Chapter 1\nPages: see index"}, False),
+            ({"/GTS_PDFXVersion": "PDF/X-1a\nPages: 0"}, False),
+            ({"/Title": "Chapter 1\nPages: x"}, True),
+        ],
+        ids=["unparseable", "zero-after-page-count", "unparseable-with-warnings"],
+    )
+    def test_pdf_with_pages_line_in_metadata_gets_thumbnail(
+        self, tmp_path, metadata, dangling_annots
+    ):
+        pdf_path = str(tmp_path / "titled.pdf")
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=400)
+        writer.add_blank_page(width=200, height=400)
+        if dangling_annots:
+            # pdfinfo exits 0 but writes "Syntax Error: Invalid XRef entry 99" to stderr.
+            writer.pages[0][NameObject("/Annots")] = IndirectObject(99, 0, writer)
+        writer.add_metadata(metadata)
+        writer.write(pdf_path)
+
+        filename = ExtractedPdfThumbnailFile(pdf_path).process_file()
+
+        assert filename is not None
+        assert config.FAILED_FILES == []
+
     # ERROR PATHS
     ############################################################################
 
@@ -332,6 +361,7 @@ class TestThumbnailGeneration(object):
         assert result is None, "expected None result for invalid PDF"
         assert len(config.FAILED_FILES) == 1, "expected one failed file"
         assert thumbnail_file.filename is None, "filename should remain None"
+        assert "Unable to get page count" in thumbnail_file.error
 
     def test_non_existent_epub_fails(self):
         non_existent_path = "does/not/exist.epub"
