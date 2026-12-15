@@ -113,7 +113,7 @@ target-version = "py310"
 exclude = ["docs", "examples"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "C90", "I"]
+select = ["E", "F", "W", "C90", "I", "BLE"]
 ignore = ["E226", "E203", "E741"]
 
 [tool.ruff.lint.pycodestyle]
@@ -122,6 +122,7 @@ max-line-length = 160
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["F811"]
 "ricecooker/utils/downloader.py" = ["C901"]
+"!ricecooker/utils/pipeline/**" = ["BLE"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["ricecooker"]
