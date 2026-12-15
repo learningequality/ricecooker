@@ -1,11 +1,11 @@
 import os
 import re
 import urllib
+from email.message import Message
 from urllib.parse import unquote
 from urllib.parse import urlparse
 from urllib.request import pathname2url
 
-import chardet
 import requests
 
 from ricecooker.config import LOGGER
@@ -13,6 +13,7 @@ from ricecooker.config import STRICT
 
 from .caching import CacheControlAdapter
 from .caching import FileCache
+from .encodings import decode_text
 
 # create a default session with basic caching mechanisms (similar to what a browser would do)
 sess = requests.Session()
@@ -179,12 +180,12 @@ def download_file(  # noqa: C901
             # Rely on requests to convert bytes to unicode for us when it's a text file
             # otherwise, we just use bytes
             if type.startswith("text"):
-                # It seems requests defaults to ISO-8859-1 when the headers don't explicitly declare an
-                # encoding. In this case, we're better off using chardet to guess instead.
-                if not response.encoding:
-                    encoding = chardet.detect(response.content)
-                    if encoding and "encoding" in encoding:
-                        response.encoding = encoding["encoding"]
+                # requests defaults to ISO-8859-1 when the headers don't explicitly declare an
+                # encoding. In this case, we're better off guessing instead.
+                content_type = Message()
+                content_type["content-type"] = response.headers["content-type"]
+                if not content_type.get_content_charset():
+                    response.encoding = decode_text(content)[1]
                     LOGGER.warning(
                         "encoding for {} = {}".format(url, response.encoding)
                     )

@@ -1,0 +1,47 @@
+interactions:
+- request:
+    body: null
+    headers: {}
+    method: GET
+    uri: https://charset.example/cp1252.html
+  response:
+    body:
+      string: !!binary |
+        PHA+Q2Fm6SCWIE1hcmlhknMgY2xhc3M8L3A+
+    headers:
+      Content-Type:
+      - text/html
+    status:
+      code: 200
+      message: OK
+- request:
+    body: null
+    headers: {}
+    method: GET
+    uri: https://charset.example/utf-8.html
+  response:
+    body:
+      string: !!binary |
+        PHA+Q2Fmw6kg4oCTIE1hcmlh4oCZcyBjbGFzczwvcD4=
+    headers:
+      Content-Type:
+      - text/html
+    status:
+      code: 200
+      message: OK
+- request:
+    body: null
+    headers: {}
+    method: GET
+    uri: https://charset.example/lone-accent.html
+  response:
+    body:
+      string: !!binary |
+        PHA+6TwvcD4=
+    headers:
+      Content-Type:
+      - text/html
+    status:
+      code: 200
+      message: OK
+version: 1
