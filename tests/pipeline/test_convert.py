@@ -3197,30 +3197,35 @@ class TestIMSCPDecomposition:
         assert leaf["title"] == "English"
 
     @pytest.mark.parametrize(
-        "lead,gap",
-        [("", ""), (_PADDING, ""), ("", _PADDING)],
-        ids=["early", "late", "late-cp1252-only-byte"],
+        "codec,titles,lead,gap",
+        [
+            ("cp1252", ("Educación física", "Maria’s class"), "", ""),
+            ("cp1252", ("Educación física", "Maria’s class"), _PADDING, ""),
+            ("cp1252", ("Educación física", "Maria’s class"), "", _PADDING),
+            ("cp1251", ("Урок", "Привет мир"), "", ""),
+        ],
+        ids=["early", "late", "late-cp1252-only-byte", "cyrillic"],
     )
-    def test_manifest_misdeclared_as_utf8_keeps_titles(self, lead, gap):
+    def test_manifest_misdeclared_as_utf8_keeps_titles(self, codec, titles, lead, gap):
         manifest = (
             '<?xml version="1.0" encoding="UTF-8"?>{}'
             '<manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" '
             'identifier="MAN"><organizations default="ORG">'
             '<organization identifier="ORG">'
-            "<item identifier='A' identifierref='R1'><title>Educación física</title></item>{}"
-            "<item identifier='B' identifierref='R2'><title>Maria’s class</title></item>"
+            "<item identifier='A' identifierref='R1'><title>{}</title></item>{}"
+            "<item identifier='B' identifierref='R2'><title>{}</title></item>"
             "</organization></organizations><resources>"
             '<resource identifier="R1" type="webcontent" href="a.html">'
             '<file href="a.html"/></resource>'
             '<resource identifier="R2" type="webcontent" href="b.html">'
             '<file href="b.html"/></resource></resources></manifest>'
-        ).format(lead, gap)
+        ).format(lead, titles[0], gap, titles[1])
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "package.zip")
             _create_archive(
                 path,
                 {
-                    "imsmanifest.xml": manifest.encode("cp1252"),
+                    "imsmanifest.xml": manifest.encode(codec),
                     "a.html": _ARTICLE_HTML,
                     "b.html": _ARTICLE_HTML,
                 },
@@ -3228,10 +3233,7 @@ class TestIMSCPDecomposition:
             tree = (
                 FilePipeline().execute(path, skip_cache=True)[0].content_node_metadata
             )
-        assert [leaf["title"] for leaf in tree["children"]] == [
-            "Educación física",
-            "Maria’s class",
-        ]
+        assert [leaf["title"] for leaf in tree["children"]] == list(titles)
 
     def test_nested_resources_collapse_into_one_folder(self):
         # Single-child wrappers (organization, A, B) and a folder left with one
