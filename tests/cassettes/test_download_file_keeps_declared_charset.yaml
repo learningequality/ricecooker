@@ -1,0 +1,17 @@
+interactions:
+- request:
+    body: null
+    headers: {}
+    method: GET
+    uri: https://charset.example/windows-1251.html
+  response:
+    body:
+      string: !!binary |
+        PHA+3zwvcD4=
+    headers:
+      Content-Type:
+      - text/html; charset=windows-1251
+    status:
+      code: 200
+      message: OK
+version: 1
