@@ -4,7 +4,6 @@ import re
 import xml.etree.ElementTree as ET
 from xml.parsers.expat import errors as expat_errors
 
-import chardet
 from le_utils.constants import file_formats
 
 BASE64_REGEX_STR = r"data:image\/([A-Za-z]*);base64,((?:[A-Za-z0-9+\/]{4})*(?:[A-Za-z0-9+\/]{2}==|[A-Za-z0-9+\/]{3}=)*)"
@@ -152,28 +151,16 @@ def ext_from_data_uri_mimetype(mimetype):
     return ext_from_content_type(mimetype)
 
 
-_C1_BYTES = re.compile(rb"[\x80-\x9f]")
-
-
 def decode_text(data):
-    try:
-        return data.decode("utf-8"), "utf-8"
-    except UnicodeDecodeError as e:
-        encoding = (
-            chardet.detect(data[e.start : e.start + 4096])["encoding"] or "latin-1"
-        )
+    encodings = ["utf-8"]
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encodings.append("utf-16")
+    for encoding in encodings:
         try:
-            codec = codecs.lookup(encoding).name
-        except LookupError:
-            encoding, codec = "latin-1", "iso8859-1"
-        # chardet names cp1252 only when the sampled bytes include 0x80-0x9F.
-        if codec == "iso8859-1" and _C1_BYTES.search(data):
-            encoding = "cp1252"
-        try:
-            return data.decode(encoding, errors="surrogateescape"), encoding
+            return data.decode(encoding), encoding
         except UnicodeDecodeError:
-            # surrogateescape can't absorb a truncated UTF-16/32 code unit.
-            return data.decode("latin-1"), "latin-1"
+            pass
+    return data.decode("cp1252", errors="surrogateescape"), "cp1252"
 
 
 class UnknownEncodingError(ET.ParseError):

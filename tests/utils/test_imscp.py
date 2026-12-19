@@ -118,35 +118,6 @@ def test_multibyte_manifest_internal_entity_expanded(tmp_path):
     assert organization["title"] == "組織"
 
 
-# chardet needs about this much text to name Shift_JIS for the bytes after the first non-UTF-8 byte.
-_LONG_JAPANESE_TITLE = (
-    "これは日本語で書かれた教材の組織です。学習者のための項目を含みます。"
-)
-
-
-@pytest.mark.parametrize(
-    "declaration",
-    ['<?xml version="1.0" encoding="UTF-8"?>', ""],
-    ids=["utf-8-declared", "undeclared"],
-)
-def test_manifest_with_undecodable_bytes_recovered(tmp_path, declaration):
-    _write_manifest(
-        str(tmp_path),
-        f"{declaration}"
-        '<manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" identifier="M">'
-        '<organizations><organization identifier="ORG">'
-        f"<title>{_LONG_JAPANESE_TITLE}</title>"
-        '<item identifier="IT" identifierref="RES"><title>項目</title></item>'
-        "</organization></organizations>"
-        '<resources><resource identifier="RES" type="webcontent" href="p.html">'
-        '<file href="p.html"/></resource></resources></manifest>',
-        encoding="shift_jis",
-    )
-    organization = parse_imscp_manifest(str(tmp_path))["children"][0]
-    assert organization["title"] == _LONG_JAPANESE_TITLE
-    assert organization["children"][0]["title"] == "項目"
-
-
 @pytest.mark.parametrize(
     "manifest",
     [

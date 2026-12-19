@@ -1749,21 +1749,6 @@ class TestArchiveProcessor:
         assert len(pngs) == 1
         assert rewritten == original.replace(url.encode(), pngs[0].encode())
 
-    def test_encoding_python_lacks_falls_back_to_latin1(self):
-        url = "https://ex.com/tw.png"
-        original = f"<p>caf\xe9</p><img src='{url}'>".encode("latin-1")
-        detected = {"encoding": "EUC-TW", "confidence": 0.99, "language": ""}
-        with patch("chardet.detect", return_value=detected):
-            with _run_external_refs({"index.html": original}, {url: _PNG_1x1}) as (
-                out_dir,
-                _fetched,
-            ):
-                pngs = [n for n in os.listdir(out_dir) if n.endswith(".png")]
-                with open(os.path.join(out_dir, "index.html"), "rb") as f:
-                    rewritten = f.read()
-        assert len(pngs) == 1
-        assert rewritten == original.replace(url.encode(), pngs[0].encode())
-
     @pytest.mark.parametrize(
         "url",
         [

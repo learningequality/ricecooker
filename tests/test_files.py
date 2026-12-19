@@ -1932,6 +1932,19 @@ def test_non_utf8_subtitle_converts_in_its_encoding(tmp_path):
         assert "Café" in f.read()
 
 
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+def test_utf16_subtitle_with_bom_converts(tmp_path, encoding):
+    path = tmp_path / "c.srt"
+    text = "\ufeff1\n00:00:01,000 --> 00:00:02,000\nCafé ’s\n"
+    path.write_bytes(text.encode(encoding))
+
+    filename = SubtitleFile(str(path), language="en").process_file()
+
+    assert filename.endswith(".vtt")
+    with open(config.get_storage_path(filename), encoding="utf-8") as f:
+        assert "Café ’s" in f.read()
+
+
 def test_utf8_subtitle_with_bom_converts(tmp_path):
     path = tmp_path / "bom.srt"
     path.write_bytes(b"\xef\xbb\xbf1\n00:00:01,000 --> 00:00:02,000\nCaf\xc3\xa9\n")

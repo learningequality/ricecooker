@@ -304,7 +304,7 @@ def build_subtitle_converter(caption_str, in_format=None):
 def _decode_captions(data):
     text, encoding = decode_text(data)
     try:
-        # surrogateescape keeps bytes the detected encoding can't decode.
+        # surrogateescape keeps bytes cp1252 can't decode.
         text.encode("utf-8")
     except UnicodeError:
         raise InvalidSubtitleFormatError(
