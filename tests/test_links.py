@@ -1,5 +1,10 @@
 import os
 
+import pytest
+import requests
+from vcr_config import my_vcr
+
+from ricecooker.utils.html import download_file
 from ricecooker.utils.html import replace_links
 
 
@@ -93,3 +98,36 @@ def test_replace_relative_links():
         relative_links=True,
     )
     assert output == '<img srcset="../../img/hello.jpg 1x, ../../img/hello.jpg 2x">'
+
+
+def _downloaded_text(url, tmp_path):
+    received = []
+
+    def record(content, **kwargs):
+        received.append(content)
+        return content
+
+    download_file(
+        url, str(tmp_path), request_fn=requests.get, middleware_callbacks=record
+    )
+    return received
+
+
+@pytest.mark.parametrize(
+    "url,text",
+    [
+        ("https://charset.example/cp1252.html", "<p>Café – Maria’s class</p>"),
+        ("https://charset.example/utf-8.html", "<p>Café – Maria’s class</p>"),
+    ],
+    ids=["cp1252", "utf-8"],
+)
+@my_vcr.use_cassette
+def test_download_file_guesses_charset_of_text_without_one(tmp_path, url, text):
+    assert _downloaded_text(url, tmp_path) == [text]
+
+
+@my_vcr.use_cassette
+def test_download_file_keeps_declared_charset(tmp_path):
+    received = _downloaded_text("https://charset.example/windows-1251.html", tmp_path)
+
+    assert received == ["<p>Я</p>"]

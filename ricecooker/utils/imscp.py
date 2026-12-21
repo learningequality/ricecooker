@@ -107,7 +107,7 @@ def _default_organization(root):
 
 
 def _read_manifest(manifest_path):
-    """Parse the manifest, falling back to detected encoding on a parse error."""
+    """Parse the manifest, falling back to decode_text on a parse error."""
     with open(manifest_path, "rb") as f:
         data = f.read()
     try:
