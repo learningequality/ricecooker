@@ -167,6 +167,13 @@ Set `derive_thumbnail=True` on a topic node or use the `--thumbnails` command
 line argument and Ricecooker will generate thumbnails for topic nodes based on
 the thumbnails of the content nodes they contain.
 
+For a `StudioContentNode`, Ricecooker looks up the thumbnail of the source node on
+Studio. The topic thumbnail leaves the node out when:
+  - the source node has no thumbnail
+  - only `source_content_id` is given and the source channel was never published, or
+    the node was added since its last publish
+  - the command is `dryrun`, which does not log in to Studio
+
 
 
 Content nodes

@@ -1,5 +1,7 @@
 import os
 import tempfile
+from functools import partial
+from itertools import islice
 from urllib.parse import urlparse
 
 from le_utils.constants import exercises
@@ -33,6 +35,7 @@ from ricecooker.utils.pipeline.transfer import path_ext_or_none
 from ricecooker.utils.pipeline.transfer import WebResourceHandler
 from ricecooker.utils.processing_run import run_once
 from ricecooker.utils.storage import copy_file_to_storage
+from ricecooker.utils.studio import StudioThumbnailLookup
 from ricecooker.utils.videos import extract_thumbnail_from_video
 from ricecooker.utils.youtube import get_language_with_alpha2_fallback
 
@@ -661,17 +664,42 @@ class ExtractedVideoThumbnailFile(ExtractedThumbnailFile):
         extract_thumbnail_from_video(fpath_in, thumbpath_out, **kwargs)
 
 
+def _studio_thumbnail(filename, node):
+    thumbnail = ThumbnailFile(config.get_storage_url(filename))
+    thumbnail.node = node
+    return thumbnail
+
+
+def _iter_thumbnails(nodes):
+    from .nodes import StudioContentNode
+
+    nodes = list(nodes)
+    lookup = StudioThumbnailLookup(
+        [node for node in nodes if isinstance(node, StudioContentNode)]
+    )
+    for node in nodes:
+        images = [
+            f for f in node.files if isinstance(f, ThumbnailFile) and f.get_filename()
+        ]
+        if images:
+            yield images[0]
+        elif isinstance(node, StudioContentNode):
+            filename = lookup.get_filename(node)
+            if filename:
+                thumbnail = run_once(
+                    ("studio-thumbnail", filename),
+                    partial(_studio_thumbnail, filename, node),
+                )
+                if thumbnail.get_filename():
+                    yield thumbnail
+
+
 class TiledThumbnailFile(ThumbnailPresetMixin, File):
     allowed_formats = [file_formats.JPG, file_formats.JPEG, file_formats.PNG]
+    max_tiles = 4
 
     def __init__(self, source_nodes, **kwargs):
-        self.sources = []
-        for n in source_nodes:
-            images = [
-                f for f in n.files if isinstance(f, ThumbnailFile) and f.get_filename()
-            ]
-            if len(images) > 0:
-                self.sources.append(images[0])
+        self.sources = list(islice(_iter_thumbnails(source_nodes), self.max_tiles))
         super(TiledThumbnailFile, self).__init__(**kwargs)
 
     def process_file(self):
@@ -681,8 +709,8 @@ class TiledThumbnailFile(ThumbnailPresetMixin, File):
 
     def generate_tiled_image(self):
         num_pictures = 0
-        if len(self.sources) >= 4:
-            num_pictures = 4
+        if len(self.sources) >= self.max_tiles:
+            num_pictures = self.max_tiles
         elif len(self.sources) >= 1:
             num_pictures = 1
         else:

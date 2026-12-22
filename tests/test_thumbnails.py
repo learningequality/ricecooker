@@ -1,8 +1,16 @@
+import io
+import json
+import logging
 import os
+from collections import Counter
+from urllib.parse import parse_qsl
+from urllib.parse import urlparse
 
 import PIL
 import pytest
+import requests
 from conftest import assert_letterboxed_png
+from fake_session import fake_download_session
 from le_utils.constants import format_presets
 from le_utils.constants import licenses
 from pypdf import PdfWriter
@@ -26,10 +34,12 @@ from ricecooker.classes.files import TiledThumbnailFile
 from ricecooker.classes.files import VideoFile
 from ricecooker.classes.nodes import DocumentNode
 from ricecooker.classes.nodes import HTML5AppNode
+from ricecooker.classes.nodes import StudioContentNode
 from ricecooker.classes.nodes import TopicNode
 from ricecooker.classes.nodes import VideoNode
 from ricecooker.utils import images
 from ricecooker.utils import videos
+from ricecooker.utils.processing_run import processing_run
 
 SHOW_THUMBS = False  # set to True to show outputs when running tests locally
 
@@ -429,3 +439,252 @@ class TestThumbnailGeneration(object):
         thumbnail_file = ExtractedVideoThumbnailFile(video_file.path)
         assert thumbnail_file.process_file() is None
         assert config.FAILED_FILES == [thumbnail_file]
+
+
+SOURCE_CHANNEL = "c" * 32
+
+
+def _hex_id(prefix, number):
+    return f"{prefix}{number:031x}"
+
+
+class FakeStudio(requests.adapters.BaseAdapter):
+    """Answers the contentnode and search endpoints from a list of nodes in tree order."""
+
+    def __init__(self):
+        super().__init__()
+        self.nodes = []
+        self.images = {}
+        self.requests = []
+        self.failure = None
+
+    def add_node(self, number, color=None, kind="video"):
+        node = {
+            "node_id": _hex_id("a", number),
+            "content_id": _hex_id("b", number),
+            "channel_id": SOURCE_CHANNEL,
+            "kind": kind,
+            "thumbnail_checksum": None,
+            "thumbnail_extension": None,
+        }
+        if color:
+            buffer = io.BytesIO()
+            PIL.Image.new("RGB", (300, 400), color).save(buffer, "PNG")
+            node["thumbnail_checksum"] = _hex_id("d", number)
+            node["thumbnail_extension"] = "png"
+            url = config.get_storage_url(node["thumbnail_checksum"] + ".png")
+            self.images[url] = buffer.getvalue()
+        self.nodes.append(node)
+        return node
+
+    def send(self, request, **kwargs):
+        self.requests.append(request)
+        if isinstance(self.failure, Exception):
+            raise self.failure
+        url = urlparse(request.url)
+        params = dict(parse_qsl(url.query))
+        response = requests.Response()
+        response.request = request
+        response.url = request.url
+        response.status_code = self.failure or 200
+        response.reason = "Reason"
+        if url.path == "/api/contentnode":
+            ids = params["_node_id_channel_id___in"].split(",")
+            wanted = set(zip(ids[::2], ids[1::2]))
+            body = [n for n in self.nodes if (n["node_id"], n["channel_id"]) in wanted]
+        else:
+            assert url.path == "/api/search/search"
+            body = {
+                "results": [
+                    {key: n[key] for key in ("node_id", "content_id", "channel_id")}
+                    for n in self.nodes
+                    if params["keywords"] in (n["content_id"], n.get("title"))
+                    and n["channel_id"] == params["channel_id__in"]
+                ]
+            }
+        response._content = json.dumps(body).encode()
+        return response
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def studio(monkeypatch):
+    studio = FakeStudio()
+    session = requests.Session()
+    session.headers["Authorization"] = "Token t"
+    session.mount("https://", studio)
+    monkeypatch.setattr(config, "SESSION", session)
+    monkeypatch.setattr(config, "DOMAIN", config.DEFAULT_DOMAIN)
+    monkeypatch.setattr(config, "FAILED_FILES", [])
+    monkeypatch.setattr(config, "THUMBNAILS", False)
+    _clear_ricecookerfilecache()
+    with fake_download_session(studio.images) as downloads:
+        studio.downloads = downloads
+        yield studio
+
+
+def _studio_node(number, **kwargs):
+    kwargs.setdefault("source_node_id", _hex_id("a", number))
+    return StudioContentNode(SOURCE_CHANNEL, **kwargs)
+
+
+def _local_node(tmp_path, color):
+    path = str(tmp_path / f"{color}.png")
+    PIL.Image.new("RGB", (300, 400), color).save(path)
+    return DocumentNode(color, color, licenses.CC_BY, thumbnail=ThumbnailFile(path))
+
+
+def _tile_colors(children):
+    """The colors of a topic's derived thumbnail, clockwise from the top left."""
+    topic = TopicNode("topic", "Topic", derive_thumbnail=True)
+    for child in children:
+        topic.add_child(child)
+    topic.process_files()
+    if not topic.files:
+        return None
+    assert len(topic.files) == 1
+    with PIL.Image.open(config.get_storage_path(topic.files[0].filename)) as image:
+        width, height = image.size
+        image = image.convert("RGB")
+        points = [(1, 1), (width - 2, 1), (width - 2, height - 2), (1, height - 2)]
+        return [image.getpixel(point) for point in points]
+
+
+RED, LIME, BLUE, WHITE = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)
+
+
+class TestStudioContentNodeTiles:
+    def test_topic_tiles_thumbnails_looked_up_on_studio(self, studio):
+        for number, color in enumerate(["red", "lime", "white", "blue"]):
+            studio.add_node(number, color)
+        nodes = [_studio_node(number) for number in range(4)]
+
+        assert _tile_colors(nodes) == [RED, LIME, BLUE, WHITE]
+        assert len(studio.requests) == 1
+        assert studio.requests[0].headers["Authorization"] == "Token t"
+        assert [node.files for node in nodes] == [[]] * 4
+
+    def test_local_and_studio_thumbnails_keep_tree_order(self, studio, tmp_path):
+        studio.add_node(0, "red")
+        studio.add_node(1, "white")
+        children = [
+            _studio_node(0),
+            _local_node(tmp_path, "lime"),
+            _studio_node(1),
+            _local_node(tmp_path, "blue"),
+        ]
+
+        assert _tile_colors(children) == [RED, LIME, BLUE, WHITE]
+
+    def test_no_lookup_once_the_tile_is_full(self, studio, tmp_path):
+        studio.add_node(0, "red")
+        colors = ["red", "lime", "white", "blue"]
+        children = [_local_node(tmp_path, color) for color in colors]
+
+        assert _tile_colors([*children, _studio_node(0)]) == [RED, LIME, BLUE, WHITE]
+        assert studio.requests == []
+
+    @pytest.mark.parametrize("source_node_id", [None, _hex_id("e", 1)])
+    def test_node_is_found_by_content_id(self, studio, source_node_id):
+        topic = studio.add_node(0, "lime", kind="topic")
+        mention = studio.add_node(1, "blue")
+        topic["content_id"] = mention["title"] = _hex_id("b", 2)
+        studio.add_node(2, "red")
+        node = _studio_node(
+            2, source_node_id=source_node_id, source_content_id=_hex_id("b", 2)
+        )
+
+        assert _tile_colors([node]) == [RED] * 4
+
+    def test_nodes_without_a_studio_thumbnail_are_skipped(self, studio):
+        studio.add_node(0)
+        studio.add_node(2, "red")
+
+        assert _tile_colors([_studio_node(n) for n in range(3)]) == [RED] * 4
+
+    def test_source_nodes_can_be_an_iterator(self, studio):
+        studio.add_node(0, "red")
+
+        assert len(TiledThumbnailFile(iter([_studio_node(0)])).sources) == 1
+
+    def test_no_tile_when_studio_has_no_thumbnails(self, studio):
+        studio.add_node(0)
+
+        assert _tile_colors([_studio_node(0)]) is None
+
+    def test_overridden_thumbnail_is_tiled_without_a_lookup(self, studio, tmp_path):
+        studio.add_node(0, "red")
+        override = _local_node(tmp_path, "blue").files[0]
+
+        assert _tile_colors([_studio_node(0, thumbnail=override)]) == [BLUE] * 4
+        assert studio.requests == []
+
+    def test_lookups_are_batched_within_the_request_line_limit(self, studio):
+        studio.add_node(119, "red")
+
+        assert _tile_colors([_studio_node(n) for n in range(120)]) == [RED] * 4
+        assert len(studio.requests) == 3
+        # gunicorn's default limit_request_line, which Studio does not raise.
+        assert all(
+            len(f"GET {r.path_url} HTTP/1.1\r\n") <= 4094 for r in studio.requests
+        )
+
+    @pytest.mark.parametrize(
+        "failure, reason",
+        [(500, "500 Reason"), (requests.ConnectionError("url: /x"), "ConnectionError")],
+    )
+    def test_failed_lookup_is_warned_about_once_and_left_out(
+        self, studio, tmp_path, caplog, failure, reason
+    ):
+        studio.failure = failure
+        children = [
+            *[_studio_node(n, source_content_id=_hex_id("b", n)) for n in range(60)],
+            _local_node(tmp_path, "blue"),
+        ]
+
+        with caplog.at_level(logging.WARNING):
+            assert _tile_colors(children) == [BLUE] * 4
+
+        assert len(studio.requests) == 1
+        (message,) = [r.getMessage() for r in caplog.records]
+        assert message.startswith(str(children[0]))
+        assert message.endswith(reason)
+        assert "\n" not in message
+
+    def test_failed_thumbnail_download_names_its_node(self, studio):
+        source = studio.add_node(0, "red")
+        studio.images.clear()
+        node = _studio_node(0)
+
+        assert _tile_colors([node]) is None
+        (failed,) = config.FAILED_FILES
+        assert failed.node is node
+        assert source["thumbnail_checksum"] in failed.path
+
+    def test_no_lookup_without_a_token(self, studio, tmp_path):
+        studio.add_node(0, "red")
+        del config.SESSION.headers["Authorization"]
+        children = [_studio_node(0), _local_node(tmp_path, "blue")]
+
+        assert _tile_colors(children) == [BLUE] * 4
+        assert studio.requests == []
+
+    def test_nested_topics_share_lookups_and_downloads(self, studio):
+        source = studio.add_node(0, "red")
+        node = _studio_node(
+            0, source_node_id=None, source_content_id=source["content_id"]
+        )
+        inner = TopicNode("inner", "Inner", derive_thumbnail=True)
+        outer = TopicNode("outer", "Outer", derive_thumbnail=True)
+        inner.add_child(node)
+        outer.add_child(inner)
+
+        with processing_run():
+            inner.process_files()
+            outer.process_files()
+
+        assert [len(topic.files) for topic in (inner, outer)] == [1, 1]
+        assert set(Counter(r.url for r in studio.requests).values()) == {1}
+        assert set(Counter(studio.downloads).values()) == {1}
