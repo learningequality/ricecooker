@@ -11,6 +11,7 @@ import pytest
 import requests
 from conftest import assert_letterboxed_png
 from fake_session import fake_download_session
+from le_utils.constants import content_kinds
 from le_utils.constants import format_presets
 from le_utils.constants import licenses
 from pypdf import PdfWriter
@@ -458,7 +459,7 @@ class FakeStudio(requests.adapters.BaseAdapter):
         self.requests = []
         self.failure = None
 
-    def add_node(self, number, color=None, kind="video"):
+    def add_node(self, number, color=None, kind=content_kinds.VIDEO):
         node = {
             "node_id": _hex_id("a", number),
             "content_id": _hex_id("b", number),
@@ -588,7 +589,7 @@ class TestStudioContentNodeTiles:
 
     @pytest.mark.parametrize("source_node_id", [None, _hex_id("e", 1)])
     def test_node_is_found_by_content_id(self, studio, source_node_id):
-        topic = studio.add_node(0, "lime", kind="topic")
+        topic = studio.add_node(0, "lime", kind=content_kinds.TOPIC)
         mention = studio.add_node(1, "blue")
         topic["content_id"] = mention["title"] = _hex_id("b", 2)
         studio.add_node(2, "red")
@@ -626,7 +627,6 @@ class TestStudioContentNodeTiles:
 
         assert _tile_colors([_studio_node(n) for n in range(120)]) == [RED] * 4
         assert len(studio.requests) == 3
-        # gunicorn's default limit_request_line, which Studio does not raise.
         assert all(
             len(f"GET {r.path_url} HTTP/1.1\r\n") <= 4094 for r in studio.requests
         )
@@ -663,15 +663,21 @@ class TestStudioContentNodeTiles:
         assert failed.node is node
         assert source["thumbnail_checksum"] in failed.path
 
-    def test_no_lookup_without_a_token(self, studio, tmp_path):
+    def test_no_lookup_without_a_token(self, studio, tmp_path, caplog):
         studio.add_node(0, "red")
+        studio.add_node(1, "lime")
         del config.SESSION.headers["Authorization"]
-        children = [_studio_node(0), _local_node(tmp_path, "blue")]
+        children = [_studio_node(0), _studio_node(1), _local_node(tmp_path, "blue")]
 
-        assert _tile_colors(children) == [BLUE] * 4
+        with caplog.at_level(logging.WARNING), processing_run():
+            assert _tile_colors(children) == [BLUE] * 4
+
         assert studio.requests == []
+        (message,) = [r.getMessage() for r in caplog.records]
+        assert message.startswith("Not logged in to Studio")
 
-    def test_nested_topics_share_lookups_and_downloads(self, studio):
+    def test_nested_topics_share_lookups_and_downloads(self, studio, monkeypatch):
+        monkeypatch.setattr(config, "UPDATE", True)
         source = studio.add_node(0, "red")
         node = _studio_node(
             0, source_node_id=None, source_content_id=source["content_id"]
