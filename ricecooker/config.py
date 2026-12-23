@@ -190,6 +190,10 @@ CREATE_CHANNEL_URL = "{domain}/api/internal/create_channel"
 # URL for adding nodes to channel
 ADD_NODES_URL = "{domain}/api/internal/add_nodes"
 
+CONTENT_NODES_URL = "{domain}/api/contentnode"
+
+SEARCH_NODES_URL = "{domain}/api/search/search"
+
 # URL for making final changes to channel
 FINISH_CHANNEL_URL = "{domain}/api/internal/finish_channel"
 
@@ -483,6 +487,14 @@ def add_nodes_url():
     Returns: string url to add_nodes endpoint
     """
     return ADD_NODES_URL.format(domain=DOMAIN)
+
+
+def content_nodes_url():
+    return CONTENT_NODES_URL.format(domain=DOMAIN)
+
+
+def search_nodes_url():
+    return SEARCH_NODES_URL.format(domain=DOMAIN)
 
 
 def finish_channel_url():
