@@ -9,6 +9,7 @@ from ricecooker.classes.files import split_known_extension
 from ricecooker.exceptions import ChannelIncompleteError
 from ricecooker.exceptions import InvalidNodeException
 from ricecooker.utils.processing_run import processing_run
+from ricecooker.utils.resumable_upload import resumable_upload
 
 from .. import config
 
@@ -221,6 +222,7 @@ class ChannelManager:
                 "file_format": file_data.extension,
                 "preset": file_data.get_preset(),
                 "duration": file_data.duration,
+                "resumable": True,
             }
             # Studio stores the file under the name's lowercased extension, so it
             # must equal the format's.
@@ -239,6 +241,16 @@ class ChannelManager:
                 raise InsufficientStorageException("You have run out of storage space.")
             if url_response.status_code == 200:
                 response_data = url_response.json()
+                if response_data.get("resumable"):
+                    if response_data.get("alreadyUploaded"):
+                        return
+                    resumable_upload(
+                        config.UPLOAD_SESSION,
+                        response_data["uploadURL"],
+                        file_obj,
+                        file_data.size,
+                    )
+                    return
                 upload_url = response_data["uploadURL"]
                 content_type = response_data["mimetype"]
                 might_skip = response_data["might_skip"]
