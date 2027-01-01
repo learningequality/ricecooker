@@ -1,5 +1,6 @@
 import base64
 import copy
+import http.client
 import io
 import json
 import logging
@@ -1251,6 +1252,24 @@ def test_disk_transfer_rejects_extensionless_path(tmp_path):
         DiskResourceHandler().execute(str(source), skip_cache=True)
 
 
+@pytest.mark.skipif(platform == "win32", reason="chmod 0 leaves files readable")
+@pytest.mark.parametrize(
+    "cached, as_uri", [(False, False), (True, False), (False, True)]
+)
+def test_disk_transfer_unreadable_file_names_the_permission_error(
+    tmp_path, cached, as_uri
+):
+    source = tmp_path / "my secret.pdf"
+    source.write_bytes(b"%PDF-1.4\n")
+    path = source.as_uri() if as_uri else str(source)
+    handler = DiskResourceHandler()
+    if cached:
+        handler.execute(path)
+    source.chmod(0)
+    with pytest.raises(ExpectedFileException, match="^Permission denied$"):
+        handler.execute(path)
+
+
 def test_disk_transfer_recopies_edited_file(tmp_path):
     source = tmp_path / "notes.txt"
     handler = DownloadStageHandler()
@@ -1439,6 +1458,48 @@ def test_render_page_missing_binary_raises_singlefilerendererror():
         ):
             with pytest.raises(singlefile.SingleFileRenderError, match="single-file"):
                 singlefile.render_page("https://spa.example/", tmpdir)
+
+
+def test_google_drive_dropped_download_fails_the_file():
+    pytest.importorskip("googleapiclient")
+    reset = ConnectionResetError(104, "Connection reset by peer")
+    assert _drive_failure(download=reset) == "Connection reset by peer"
+    truncated = http.client.IncompleteRead(b"", 993)
+    reason = "IncompleteRead(0 bytes read, 993 more expected)"
+    assert _drive_failure(download=truncated) == reason
+    assert _drive_failure(metadata=truncated) == reason
+
+
+def test_google_drive_api_error_gives_only_its_message():
+    errors = pytest.importorskip("googleapiclient.errors")
+    httplib2 = pytest.importorskip("httplib2")
+    error = errors.HttpError(
+        httplib2.Response({"status": 403}),
+        b'{"error": {"message": "This file is too large to be exported.",'
+        b' "errors": [{"reason": "exportSizeLimitExceeded"}]}}',
+        uri="https://www.googleapis.com/drive/v3/files/ID/export",
+    )
+    assert _drive_failure(download=error) == (
+        "HTTP 403 This file is too large to be exported."
+    )
+
+
+def _drive_failure(metadata=None, download=None):
+    handler = GoogleDriveHandler()
+    handler._drive_service = MagicMock()
+    handler._drive_service.files().get().execute.configure_mock(
+        side_effect=metadata,
+        return_value={"name": "slides.pdf", "mimeType": "application/pdf"},
+    )
+    with (
+        patch(
+            "googleapiclient.http.MediaIoBaseDownload.next_chunk",
+            side_effect=download,
+        ),
+        pytest.raises(InvalidFileException) as excinfo,
+    ):
+        handler.execute("https://drive.google.com/file/d/dropped/view")
+    return str(excinfo.value)
 
 
 class _FakeHeadResponse:

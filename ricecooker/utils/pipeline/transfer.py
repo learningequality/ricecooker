@@ -11,6 +11,7 @@ from contextlib import closing
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
+from http.client import HTTPException
 from sys import platform
 from typing import Dict
 from typing import Optional
@@ -101,8 +102,11 @@ class DiskResourceHandler(DeclaredExtMixin, FileHandler):
     def cached_file_outdated(self, path, filename):
         if not os.path.exists(config.get_storage_path(filename)):
             return True
-        # Cached by path, so a file edited in place must be copied again
-        return not filename.startswith(get_hash(self._normalize_path(path)))
+        # Cached by path, so a file edited in place or now unreadable is stale
+        try:
+            return not filename.startswith(get_hash(self._normalize_path(path)))
+        except OSError:
+            return True
 
     def handle_file(self, path, default_ext=None, ext=None, rejected_default_ext=None):
         path = self._normalize_path(path)
@@ -851,14 +855,6 @@ class GoogleDriveHandler(WebResourceHandler):
         self._drive_service = None
 
     @property
-    def HANDLED_EXCEPTIONS(self):
-        try:
-            from googleapiclient.errors import HttpError as GoogleHttpError
-        except ImportError:
-            return []
-        return [GoogleHttpError]
-
-    @property
     def drive_service(self):
         try:
             from google.oauth2.service_account import Credentials
@@ -914,6 +910,20 @@ class GoogleDriveHandler(WebResourceHandler):
         key = super().get_cache_key(path, **kwargs)
         return _rejected_cache_key(key, rejected_default_ext)
 
+    @contextmanager
+    def _request_errors(self, path):
+        from google.auth.exceptions import TransportError
+        from googleapiclient.errors import HttpError
+        from httplib2 import HttpLib2Error
+
+        try:
+            yield
+        except HttpError as e:
+            raise InvalidFileException(f"HTTP {e.status_code} {e.reason}") from e
+        # httplib2 lets http.client's errors, such as IncompleteRead, through.
+        except (OSError, HTTPException, HttpLib2Error, TransportError) as e:
+            raise InvalidFileException(failure_reason(e, path)) from e
+
     def handle_file(self, path: str, rejected_default_ext=None):
         try:
             from googleapiclient.http import MediaIoBaseDownload
@@ -925,11 +935,11 @@ class GoogleDriveHandler(WebResourceHandler):
         file_id = self._get_file_id(path)
 
         # Get file metadata to determine extension
-        file = (
-            self.drive_service.files()
-            .get(fileId=file_id, fields="name, mimeType")
-            .execute()
+        metadata_request = self.drive_service.files().get(
+            fileId=file_id, fields="name, mimeType"
         )
+        with self._request_errors(path):
+            file = metadata_request.execute()
 
         _check_default_ext(rejected_default_ext, file["name"])
         mime_type = file["mimeType"]
@@ -955,7 +965,8 @@ class GoogleDriveHandler(WebResourceHandler):
             downloader = MediaIoBaseDownload(fh, request)
             done = False
             while not done:
-                _, done = downloader.next_chunk()
+                with self._request_errors(path):
+                    _, done = downloader.next_chunk()
 
         return FileMetadata(
             original_filename=file["name"],
