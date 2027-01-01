@@ -75,7 +75,7 @@ docs = [
     "nbsphinx",
     "ipython",
     "sphinx-notfound-page",
-    "sphinx-llm[gen]==1.1.0",
+    "sphinx-llm[gen]==1.2.0",
 ]
 
 [tool.setuptools_scm]
