@@ -1460,6 +1460,47 @@ def test_render_page_missing_binary_raises_singlefilerendererror():
                 singlefile.render_page("https://spa.example/", tmpdir)
 
 
+@pytest.mark.parametrize(
+    "error, reason",
+    [
+        (
+            # single-file-cli 2.43.1's format for a page it could not capture.
+            subprocess.CalledProcessError(
+                1,
+                ["single-file"],
+                b"Unreachable URL: https://broken.example/caf%C3%A9 "
+                b"[2027-01-01T00:00:00.000Z] URL: https://broken.example/caf\xc3\xa9 "
+                b"Error: Unreachable URL: https://broken.example/caf%C3%A9\n"
+                b"Stack: Error: Unreachable URL: https://broken.example/caf%C3%A9\n"
+                b"    at capturePage (cdp.js:1:1)\n",
+            ),
+            "Unreachable URL",
+        ),
+        (
+            subprocess.CalledProcessError(
+                1,
+                ["single-file"],
+                b"file:///lib/single-file-cli/polyfill.js:145\n\tthrow new Error(x);\n"
+                b"\t^\n\nError: WebSocket is not available\n    at ModuleJob.run\n",
+            ),
+            "Error: WebSocket is not available",
+        ),
+        (
+            subprocess.TimeoutExpired(["single-file", "/tmp/x/index.html"], 120),
+            "single-file timed out after 120s",
+        ),
+    ],
+    ids=["page", "node-crash", "timeout"],
+)
+def test_failed_render_gives_a_one_line_cause(error, reason):
+    with (
+        patch("ricecooker.utils.singlefile.subprocess.check_output", side_effect=error),
+        pytest.raises((ExpectedFileException, InvalidFileException)) as excinfo,
+    ):
+        SingleFileRenderHandler().execute("https://broken.example/café")
+    assert str(excinfo.value) == reason
+
+
 def test_google_drive_dropped_download_fails_the_file():
     pytest.importorskip("googleapiclient")
     reset = ConnectionResetError(104, "Connection reset by peer")
