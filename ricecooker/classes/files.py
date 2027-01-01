@@ -588,9 +588,18 @@ class _ExerciseGraphieFile(File):
 class ExtractedThumbnailFile(ThumbnailFile):
     extractor_kwargs = {}  # subclass can specify additional options
 
+    def __init__(self, path, storage_path=None, **kwargs):
+        """
+        Args:
+            path: the original path or URL of the source file
+            storage_path: the stored copy to extract from, if not `path`
+        """
+        super().__init__(path, **kwargs)
+        self.storage_path = storage_path or self.path
+
     def process_file(self):
         """
-        Generate the thumbnail from source file in `self.path` by calling the
+        Generate the thumbnail from source file in `self.storage_path` by calling the
         ``extractor_fun`` method of the subclass.
         Returns: filename or None
         """
@@ -600,16 +609,18 @@ class ExtractedThumbnailFile(ThumbnailFile):
         )
         tempf.close()
         try:
-            self.extractor_fun(self.path, tempf.name, **self.extractor_kwargs)
+            self.extractor_fun(self.storage_path, tempf.name, **self.extractor_kwargs)
             filename = copy_file_to_storage(tempf.name, ext=file_formats.PNG)
             os.unlink(tempf.name)
             config.LOGGER.info("\t--- Extracted thumbnail {}".format(filename))
             self.filename = filename
             self._clear_failure()
         except ThumbnailGenerationError as err:
-            config.LOGGER.warning("\t    Failed to extract thumbnail {}".format(err))
+            config.LOGGER.warning(
+                "\t    Failed to extract thumbnail from {}: {}".format(self.path, err)
+            )
             self.filename = None
-            self._record_failure(err)
+            self._record_failure(f"Could not extract a thumbnail: {err}")
         return self.filename
 
     def extractor_fun(self, fpath_in, thumbpath_out, **kwargs):
@@ -648,8 +659,8 @@ class ExtractedHTMLZipThumbnailFile(ExtractedThumbnailFile):
             pass
         except ThumbnailGenerationError as err:
             config.LOGGER.warning(
-                "\t    Screenshot render failed, falling back to biggest-image "
-                "heuristic: {}".format(err)
+                "\t    Screenshot render of {} failed, falling back to biggest-image "
+                "heuristic: {}".format(self.path, err)
             )
         create_image_from_zip(fpath_in, thumbpath_out, **kwargs)
 

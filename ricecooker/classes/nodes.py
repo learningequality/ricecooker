@@ -411,6 +411,7 @@ class Node(object):
         if not self.has_thumbnail() and (config.THUMBNAILS or self.derive_thumbnail):
             thumbnail_file = self.generate_thumbnail()
             if thumbnail_file:
+                thumbnail_file.node = self
                 thumbnail_file = run_once(
                     (
                         self._run_key,
@@ -1227,6 +1228,16 @@ class ContentNode(TreeNode):
             ]
             self._merge_extra_fields(inherited.get("exercise_settings") or {})
 
+    def _extracted_thumbnail(self, thumbnail_class, file):
+        if not file.filename or file.error:
+            return None
+        source = (
+            getattr(file, "path", None) or file.source_url or self.uri or file.filename
+        )
+        return thumbnail_class(
+            source, storage_path=config.get_storage_path(file.filename)
+        )
+
     def _process_uri(self):
         context = self.context
         if type(self).kind is not None:
@@ -1357,10 +1368,9 @@ class VideoNode(ContentNode):
             if isinstance(f, VideoFile) or isinstance(f, WebVideoFile)
         ]
         if video_files:
-            video_file = video_files[0]
-            if video_file.filename and not video_file.error:
-                storage_path = config.get_storage_path(video_file.filename)
-                return ExtractedVideoThumbnailFile(storage_path)
+            return self._extracted_thumbnail(
+                ExtractedVideoThumbnailFile, video_files[0]
+            )
         return None
 
 
@@ -1402,20 +1412,11 @@ class DocumentNode(ContentNode):
             f for f in self.files if f.get_preset() == format_presets.KPUB_ZIP
         ]
         if pdf_files:
-            pdf_file = pdf_files[0]
-            if pdf_file.filename and not pdf_file.error:
-                storage_path = config.get_storage_path(pdf_file.filename)
-                return ExtractedPdfThumbnailFile(storage_path)
+            return self._extracted_thumbnail(ExtractedPdfThumbnailFile, pdf_files[0])
         elif epub_files:
-            epub_file = epub_files[0]
-            if epub_file.filename and not epub_file.error:
-                storage_path = config.get_storage_path(epub_file.filename)
-                return ExtractedEPubThumbnailFile(storage_path)
+            return self._extracted_thumbnail(ExtractedEPubThumbnailFile, epub_files[0])
         elif kpub_files:
-            kpub_file = kpub_files[0]
-            if kpub_file.filename and not kpub_file.error:
-                storage_path = config.get_storage_path(kpub_file.filename)
-                return ExtractedKPUBThumbnailFile(storage_path)
+            return self._extracted_thumbnail(ExtractedKPUBThumbnailFile, kpub_files[0])
         return None
 
 
@@ -1465,10 +1466,9 @@ class HTML5AppNode(ContentNode):
             f for f in self.files if f.get_preset() == format_presets.HTML5_ZIP
         ]
         if html5_files:
-            html_file = html5_files[0]
-            if html_file.filename and not html_file.error:
-                storage_path = config.get_storage_path(html_file.filename)
-                return ExtractedHTMLZipThumbnailFile(storage_path)
+            return self._extracted_thumbnail(
+                ExtractedHTMLZipThumbnailFile, html5_files[0]
+            )
         else:
             return None
 
@@ -1563,10 +1563,9 @@ class CustomNavigationNode(ContentNode):
             f for f in self.files if f.get_preset() == format_presets.HTML5_ZIP
         ]
         if html5_files:
-            html_file = html5_files[0]
-            if html_file.filename and not html_file.error:
-                storage_path = config.get_storage_path(html_file.filename)
-                return ExtractedHTMLZipThumbnailFile(storage_path)
+            return self._extracted_thumbnail(
+                ExtractedHTMLZipThumbnailFile, html5_files[0]
+            )
         else:
             return None
 

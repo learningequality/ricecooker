@@ -2,6 +2,7 @@ import io
 import json
 import logging
 import os
+import zipfile
 from collections import Counter
 from urllib.parse import parse_qsl
 from urllib.parse import urlparse
@@ -39,8 +40,10 @@ from ricecooker.classes.nodes import HTML5AppNode
 from ricecooker.classes.nodes import StudioContentNode
 from ricecooker.classes.nodes import TopicNode
 from ricecooker.classes.nodes import VideoNode
+from ricecooker.managers.tree import ChannelManager
 from ricecooker.utils import images
 from ricecooker.utils import videos
+from ricecooker.utils.pipeline import FilePipeline
 from ricecooker.utils.processing_run import processing_run
 
 SHOW_THUMBS = False  # set to True to show outputs when running tests locally
@@ -357,6 +360,47 @@ class TestThumbnailGeneration(object):
     # ERROR PATHS
     ############################################################################
 
+    def _failure_report(self, channel, caplog):
+        caplog.clear()
+        ChannelManager(channel).check_for_files_failed()
+        return caplog.messages[-1]
+
+    def test_zip_without_images_is_reported_under_node_source(
+        self, channel, tmp_path, caplog
+    ):
+        source = str(tmp_path / "text-only.zip")
+        with zipfile.ZipFile(source, "w") as zf:
+            zf.writestr("index.html", "<html><body>No images</body></html>")
+        node = HTML5AppNode(
+            "html-src-id",
+            "HTML5 App",
+            licenses.PUBLIC_DOMAIN,
+            uri=source,
+            pipeline=FilePipeline(),
+            derive_thumbnail=True,
+        )
+        node.process_files()
+
+        assert self._failure_report(channel, caplog) == (
+            f"\tHtml5 html-src-id: {source} \n"
+            "\t   Could not extract a thumbnail: the zip contains no images"
+        )
+
+    def test_video_ffmpeg_rejects_is_reported_under_node_source(
+        self, channel, video_file, stub_on_path, caplog
+    ):
+        stored = config.get_storage_path(video_file.get_filename())
+        stub_on_path("ffmpeg", f'echo "{stored}: Invalid data found" >&2; exit 1')
+        node = VideoNode("vid-src-id", "Video", licenses.PUBLIC_DOMAIN)
+        node.derive_thumbnail = True
+        node.add_file(video_file)
+        node.process_files()
+
+        assert self._failure_report(channel, caplog) == (
+            f"\tVideo vid-src-id: {video_file.path} \n"
+            "\t   Could not extract a thumbnail: Invalid data found"
+        )
+
     def test_non_existent_pdf_fails(self):
         non_existent_path = "does/not/exist.pdf"
         thumbnail_file = ExtractedPdfThumbnailFile(non_existent_path)
@@ -373,7 +417,8 @@ class TestThumbnailGeneration(object):
         assert result is None, "expected None result for invalid PDF"
         assert len(config.FAILED_FILES) == 1, "expected one failed file"
         assert thumbnail_file.filename is None, "filename should remain None"
-        assert "Unable to get page count" in thumbnail_file.error
+        assert "Syntax Error" in thumbnail_file.error
+        assert "\n" not in thumbnail_file.error
 
     def test_non_existent_epub_fails(self):
         non_existent_path = "does/not/exist.epub"
