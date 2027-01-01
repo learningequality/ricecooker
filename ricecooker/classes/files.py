@@ -13,6 +13,7 @@ from requests import HTTPError
 from ricecooker.utils.caching import FILECACHE
 from ricecooker.utils.caching import get_cache_filename
 from ricecooker.utils.encodings import exts_from_mimetype
+from ricecooker.utils.failures import failure_reason
 from ricecooker.utils.images import ChromiumUnavailableError
 from ricecooker.utils.images import create_image_from_epub
 from ricecooker.utils.images import create_image_from_pdf_page
@@ -296,7 +297,7 @@ class DownloadFile(File):
             self._clear_failure()
             return super().process_file()
         except (ExpectedFileException, InvalidFileException) as err:
-            config.LOGGER.debug("Failed to download, error is: {}".format(err))
+            config.LOGGER.debug("Failed to download {}, error is: {}".format(self, err))
             self._record_failure(err)
             return None
 
@@ -527,7 +528,7 @@ class _ExerciseGraphieFile(File):
             return self.filename
         # Catch errors related to reading file path and handle silently
         except tuple(CatchAllWebResourceDownloadHandler.HANDLED_EXCEPTIONS) as err:
-            self._record_failure(err)
+            self._record_failure(failure_reason(err, self.path))
 
     def generate_graphie_file(self):
         if self.ka_language is None:

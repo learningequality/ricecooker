@@ -953,7 +953,9 @@ class YouTubeSushiChef(SushiChef):
             dest_file = thumbnail_results[-1].path
         except (InvalidFileException, ExpectedFileException) as e:
             config.LOGGER.error(
-                "Unable to download thumbnail for {}: {}".format(video_id, e)
+                "Unable to download thumbnail {} for {}: {}".format(
+                    thumbnail_link, video_id, e
+                )
             )
             dest_file = None
 

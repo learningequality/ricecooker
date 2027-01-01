@@ -2898,6 +2898,49 @@ def test_duplicate_subtitles_without_language_are_dropped(studio):
     assert len(node.files) == 1
 
 
+def _raised_by_uri_node(uri):
+    node = ContentNode(
+        "src",
+        "Title",
+        get_license(licenses.CC_BY, copyright_holder="x"),
+        uri=uri,
+        pipeline=FilePipeline(),
+    )
+    with pytest.raises(InvalidNodeException) as excinfo:
+        node.process_files()
+    return str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "name, reason",
+    [
+        ("missing.pdf", "Not an existing file or a supported URL"),
+        ("mystery", "No extension in path and default_ext is None"),
+    ],
+)
+def test_failed_local_uri_is_named_once(tmp_path, name, reason):
+    (tmp_path / "mystery").write_text("x")
+    uri = str(tmp_path / name)
+    assert _raised_by_uri_node(uri) == f"No kind has been set, {uri}: {reason}"
+
+
+def test_url_answering_404_is_named_once(monkeypatch):
+    uri = "https://answers-404.example/missing.pdf"
+    response = requests.Response()
+    response.status_code = 404
+    response.reason = "Not Found"
+    response.url = uri
+    response.raw = io.BytesIO()
+    monkeypatch.setattr(
+        config,
+        "DOWNLOAD_SESSION",
+        MagicMock(**{"get.return_value": response, "head.return_value": response}),
+    )
+    assert _raised_by_uri_node(uri) == (
+        f"No kind has been set, {uri}: HTTP 404 Not Found"
+    )
+
+
 def test_check_for_files_failed_reports_a_file_of_a_node_without_kind(channel, caplog):
     node = ContentNode(
         "untyped",

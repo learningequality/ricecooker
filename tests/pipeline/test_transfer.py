@@ -968,7 +968,7 @@ def test_download_stage_skips_video_missing_subtitle_language(fake_video_site, c
         (r.levelname, r.getMessage())
         for r in caplog.records
         if r.levelno >= logging.WARNING
-    ] == [("WARNING", "\tNo en subtitles at https://vimeo.com/76979882")]
+    ] == [("WARNING", "\thttps://vimeo.com/76979882: No en subtitles")]
 
 
 YOUTUBE_URL = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
@@ -1053,7 +1053,7 @@ def test_download_stage_skips_failed_youtube_subtitle(dl, caplog):
 
 
 def test_download_stage_fails_youtube_subtitle_only_missing_language():
-    with pytest.raises(ExpectedFileException, match="No en subtitles at"):
+    with pytest.raises(ExpectedFileException, match="^No en subtitles$"):
         _download_youtube(
             _fake_yt_dlp_download, _video_info(YOUTUBE_URL, "fr"), video=False
         )

@@ -129,8 +129,8 @@ class FilePipeline(CompositeHandler):
                             and len(file_metadata_list) > 1
                         ):
                             raise
-                        error = f"Skipping {file_metadata.language} subtitles for {path}: {e}"
-                        config.LOGGER.warning(f"\t{error}")
+                        error = f"Skipping {file_metadata.language} subtitles: {e}"
+                        config.LOGGER.warning(f"\t{path}: {error}")
                         new_metadata_list = [FileMetadata(error=error)]
                     for new_metadata in new_metadata_list:
                         # For each new metadata in the returned list

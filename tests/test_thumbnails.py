@@ -21,6 +21,7 @@ from test_tree import thumbnail_path  # noqa F401
 from test_tree import thumbnail_path_jpg  # noqa F401
 from test_videos import _clear_ricecookerfilecache
 from test_videos import low_res_video  # noqa F401
+from urllib3.exceptions import MaxRetryError
 from vcr_config import my_vcr
 
 from ricecooker import config
@@ -633,7 +634,15 @@ class TestStudioContentNodeTiles:
 
     @pytest.mark.parametrize(
         "failure, reason",
-        [(500, "500 Reason"), (requests.ConnectionError("url: /x"), "ConnectionError")],
+        [
+            (500, "HTTP 500 Reason"),
+            (
+                requests.ConnectionError(
+                    MaxRetryError(None, "/x", OSError("Connection refused"))
+                ),
+                "Connection refused",
+            ),
+        ],
     )
     def test_failed_lookup_is_warned_about_once_and_left_out(
         self, studio, tmp_path, caplog, failure, reason
@@ -650,7 +659,7 @@ class TestStudioContentNodeTiles:
         assert len(studio.requests) == 1
         (message,) = [r.getMessage() for r in caplog.records]
         assert message.startswith(str(children[0]))
-        assert message.endswith(reason)
+        assert message.endswith(f"to tile: {reason}")
         assert "\n" not in message
 
     def test_failed_thumbnail_download_names_its_node(self, studio):

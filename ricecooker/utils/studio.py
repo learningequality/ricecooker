@@ -5,6 +5,7 @@ from le_utils.constants import content_kinds
 from requests.exceptions import RequestException
 
 from .. import config
+from .failures import failure_reason
 from .processing_run import run_once
 
 # Studio runs on gunicorn, whose default limit_request_line is 4094 bytes. A node
@@ -43,12 +44,6 @@ def _find_by_content_id(content_id, channel_id):
     return resources[0] if resources else None
 
 
-def _failure_reason(error):
-    if error.response is None:
-        return type(error).__name__
-    return f"{error.response.status_code} {error.response.reason}"
-
-
 class StudioThumbnailLookup:
     """Finds sources in the order of Studio's ``handle_remote_node``, which copies them:
     by node ID, then by content ID, never a topic.
@@ -81,7 +76,7 @@ class StudioThumbnailLookup:
         except RequestException as e:
             self._failed = True
             config.LOGGER.warning(
-                f"{node}: could not look up thumbnails on Studio to tile: {_failure_reason(e)}"
+                f"{node}: could not look up thumbnails on Studio to tile: {failure_reason(e)}"
             )
             return None
         if not source or not source["thumbnail_checksum"]:

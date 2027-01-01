@@ -31,6 +31,7 @@ from ricecooker.utils.encodings import ext_from_data_uri_mimetype
 from ricecooker.utils.encodings import exts_from_mimetype
 from ricecooker.utils.encodings import get_base64_data_uri
 from ricecooker.utils.encodings import mimetype_from_content_type
+from ricecooker.utils.failures import failure_reason
 from ricecooker.utils.paths import extract_path_ext
 from ricecooker.utils.paths import resolve_path_ext
 from ricecooker.utils.pipeline.exceptions import ExpectedFileException
@@ -144,7 +145,7 @@ class WebResourceHandler(FileHandler):
             try:
                 probe = _get_sniffed(url)
             except RequestException as e:
-                raise ProbeError(e) from e
+                raise ProbeError(failure_reason(e, url)) from e
         self._probe_cache[url] = probe
         return probe
 
@@ -425,7 +426,6 @@ class CatchAllWebResourceDownloadHandler(DeclaredExtMixin, WebResourceHandler):
             ext = resolve_path_ext(original_filename, declared_ext=ext)
         else:
             ext = self._resolve_ext(
-                path,
                 original_filename,
                 r.headers.get("content-type"),
                 head,
@@ -440,7 +440,7 @@ class CatchAllWebResourceDownloadHandler(DeclaredExtMixin, WebResourceHandler):
         return FileMetadata(original_filename=original_filename)
 
     def _resolve_ext(
-        self, path, filename, content_type, head, default_ext, asset_ref, language
+        self, filename, content_type, head, default_ext, asset_ref, language
     ):
         name_ext = path_ext_or_none(filename)
         mimetype = mimetype_from_content_type(content_type)
@@ -464,7 +464,7 @@ class CatchAllWebResourceDownloadHandler(DeclaredExtMixin, WebResourceHandler):
         )
         if page and (asset_ref or name_ext not in STATIC_ASSET_EXTENSIONS):
             raise InvalidFileException(
-                f"{path} was answered with an HTML page, not a .{name_ext} file"
+                f"The URL was answered with an HTML page, not a .{name_ext} file"
             )
         if not page and (
             name_ext in NAME_KEPT_EXTENSIONS or name_ext in exts_from_mimetype(mimetype)
@@ -476,12 +476,12 @@ class CatchAllWebResourceDownloadHandler(DeclaredExtMixin, WebResourceHandler):
         ext = ext_from_content_type(content_type) or getattr(sniffed, "extension", None)
         ext = _container_ext(ext, name_ext, default_ext) or name_ext
         if not ext:
-            raise InvalidFileException(f"Could not determine the file type of {path}")
+            raise InvalidFileException("Could not determine the file type")
         if not language and ext in SubtitleConversionHandler.EXTENSIONS:
             if name_ext and not asset_ref:
                 return name_ext
             raise InvalidFileException(
-                f"{path} was answered with .{ext} subtitles, but no language was given"
+                f"The URL was answered with .{ext} subtitles, but no language was given"
             )
         return ext
 
@@ -621,7 +621,7 @@ class YoutubeDownloadHandler(WebResourceHandler):
                     if isinstance(e, _NoSubtitles)
                     else f"Skipping {lang} subtitles: {e}"
                 )
-                config.LOGGER.warning(f"\t{error}")
+                config.LOGGER.warning(f"\t{path}: {error}")
                 language = get_language_with_alpha2_fallback(lang)
                 metadata_list.append(
                     FileMetadata(
@@ -640,11 +640,11 @@ class YoutubeDownloadHandler(WebResourceHandler):
         # yt-dlp derives is_live from live_status only after processing.
         return info.get("is_live") or info.get("live_status") == "is_live"
 
-    def _reject_unsupported(self, path, info):
+    def _reject_unsupported(self, info):
         if info.get("_type") in ("playlist", "multi_video"):
-            raise InvalidFileException(f"{path} is a playlist, not a single video")
+            raise InvalidFileException("The URL is a playlist, not a single video")
         if self._is_live(info):
-            raise InvalidFileException(f"{path} is a live stream")
+            raise InvalidFileException("The URL is a live stream")
 
     def _no_video(self, path, reason):
         config.LOGGER.warning(f"\tyt-dlp found no video at {path}: {reason}")
@@ -699,7 +699,7 @@ class YoutubeDownloadHandler(WebResourceHandler):
             while info.get("_type") in ("url", "url_transparent"):
                 info = self._follow_url(ydl, info)
         if wants_video:
-            self._reject_unsupported(path, info)
+            self._reject_unsupported(info)
         else:
             formats = info.get("formats") or ([info] if info.get("url") else [])
             if all(self._is_audio_only(f) for f in formats):
@@ -709,11 +709,11 @@ class YoutubeDownloadHandler(WebResourceHandler):
             _check_default_ext(rejected_default_ext)
         return info
 
-    def _nothing_downloaded(self, path, yt_dlp_settings):
+    def _nothing_downloaded(self, yt_dlp_settings):
         if "subtitleslangs" in yt_dlp_settings:
             lang = yt_dlp_settings["subtitleslangs"][0]
-            return _NoSubtitles(f"No {lang} subtitles at {path}")
-        return yt_dlp.utils.DownloadError("Failed to download " + path)
+            return _NoSubtitles(f"No {lang} subtitles")
+        return yt_dlp.utils.DownloadError("yt-dlp downloaded no file")
 
     def _fetch_from_youtube(
         self,
@@ -740,7 +740,7 @@ class YoutubeDownloadHandler(WebResourceHandler):
             )
             if result1 is None:
                 raise yt_dlp.utils.DownloadError("Failed to get resource info")
-            self._reject_unsupported(path, yt_resource.info)
+            self._reject_unsupported(yt_resource.info)
             yt_dlp_settings["writethumbnail"] = False  # overwrite default behaviour
             if file_format == file_formats.VTT:
                 # We need to use the proxy when downloading subtitles
@@ -749,9 +749,9 @@ class YoutubeDownloadHandler(WebResourceHandler):
                 # For video files we can skip the proxy for faster download speed
                 result2 = yt_resource.download(options=yt_dlp_settings)
             if result2 is None:
-                raise yt_dlp.utils.DownloadError("Failed to download resource " + path)
+                raise yt_dlp.utils.DownloadError("Failed to download resource")
         if not os.path.exists(destination_path):
-            raise self._nothing_downloaded(path, yt_dlp_settings)
+            raise self._nothing_downloaded(yt_dlp_settings)
 
     def handle_file(
         self,
@@ -782,7 +782,7 @@ class YoutubeDownloadHandler(WebResourceHandler):
             language_obj = get_language_with_alpha2_fallback(youtube_language)
             if language_obj is None:
                 raise InvalidFileException(
-                    f"Unsupported subtitle language {youtube_language} at {path}"
+                    f"Unsupported subtitle language {youtube_language}"
                 )
             download_ext = ext = ".{lang}.{ext}".format(
                 lang=youtube_language, ext=file_formats.VTT
@@ -1107,7 +1107,7 @@ class DownloadStageHandler(StageHandler):
         if not should_handle:
             # If we can't handle the specified path, we raise an error
             # to prevent further processing
-            raise InvalidFileException(f"Could not handle download from {path}")
+            raise InvalidFileException("Not an existing file or a supported URL")
         return should_handle
 
     def execute(
@@ -1120,14 +1120,14 @@ class DownloadStageHandler(StageHandler):
         if not metadata_list:
             # The download stage is special, as we expect it to always return a file
             # if it does not, we raise an exception to prevent further processing
-            raise InvalidFileException(f"No file could be downloaded from {path}")
+            raise InvalidFileException("No file could be downloaded")
 
         # Ensure all downloaded files are actually in storage
         for metadata in metadata_list:
             if metadata.error is None and not metadata.path.startswith(
                 os.path.abspath(config.STORAGE_DIRECTORY)
             ):
-                raise InvalidFileException(f"{path} failed to transfer to storage")
+                raise InvalidFileException("The file failed to transfer to storage")
 
         return metadata_list
 
