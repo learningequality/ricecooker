@@ -85,6 +85,20 @@ the `STRICT=False` environment variable only that exercise is left out of the up
 Once you have created the appropriate question object, add it to an exercise object
 with `exercise_node.add_question(question)`.
 
+If the exercise is in a `LessonNode` inside a `UnitNode`, you can say which learning
+objectives the question covers, so that Kolibri's practice mode can choose and report
+questions by objective:
+```
+from ricecooker.classes.curriculum import LearningObjective
+
+addition = LearningObjective("Add two numbers")
+unit_node.add_child(lesson_node, [addition])
+lesson_node.add_child(exercise_node)
+exercise_node.add_question(question, learning_objectives=[addition])
+```
+Each objective must be one of those assigned to the lesson.
+Questions added without `learning_objectives`, or passed to `ExerciseNode(questions=[...])`, are untagged.
+
 
 QTI packages
 ------------

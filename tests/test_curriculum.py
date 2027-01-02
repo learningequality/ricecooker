@@ -4,15 +4,19 @@ import json
 import re
 import uuid
 
+import jsonschema
 import pytest
 from le_utils.constants import content_kinds
+from le_utils.constants import learning_objectives
 from le_utils.constants import licenses
 from le_utils.constants import modalities
 
+from ricecooker import config
 from ricecooker.classes.curriculum import LEARNING_OBJECTIVE_NAMESPACE
 from ricecooker.classes.curriculum import LearningObjective
 from ricecooker.classes.nodes import ChannelNode
 from ricecooker.classes.nodes import CourseNode
+from ricecooker.classes.nodes import ExerciseNode
 from ricecooker.classes.nodes import LessonNode
 from ricecooker.classes.nodes import TopicNode
 from ricecooker.classes.nodes import UnitNode
@@ -21,6 +25,7 @@ from ricecooker.classes.questions import SingleSelectQuestion
 from ricecooker.classes.questions import VARIANT_A
 from ricecooker.classes.questions import VARIANT_B
 from ricecooker.exceptions import InvalidNodeException
+from ricecooker.managers.tree import ChannelManager
 
 
 def make_question(question_id):
@@ -674,28 +679,120 @@ class TestUnitNodeSerialization:
         assert "lesson_objectives" in options
         assert len(options["lesson_objectives"]) == 1
 
-    def test_get_learning_objectives_data_validates_against_le_utils_schema(self):
-        """_get_learning_objectives_data output must conform to le_utils schema."""
-        from le_utils.constants.learning_objectives import SCHEMA
 
-        unit, lo, lesson = self._create_valid_unit_with_parent_chain()
-        result = unit._get_learning_objectives_data()
+class TestExerciseObjectives:
+    addition = LearningObjective("Understand addition")
+    subtraction = LearningObjective("Understand subtraction")
+    unassigned = LearningObjective("Understand multiplication")
 
-        # Validate learning_objectives IDs match hex-uuid pattern
-        hex_uuid_pattern = SCHEMA["definitions"]["hex-uuid"]["pattern"]
-        for obj in result["learning_objectives"]:
-            assert re.match(hex_uuid_pattern, obj["id"]), (
-                f"Learning objective ID '{obj['id']}' doesn't match schema pattern {hex_uuid_pattern}"
+    def _build_unit(self):
+        channel = ChannelNode(
+            source_id="test-channel",
+            source_domain="test.com",
+            title="Test Channel",
+            language="en",
+        )
+        course = CourseNode(source_id="course-1", title="Math Course")
+        unit = UnitNode(source_id="unit-1", title="Math Unit")
+        lesson = LessonNode(source_id="lesson-1", title="Lesson 1")
+        channel.add_child(course)
+        course.add_child(unit)
+        unit.add_child(lesson, [self.addition, self.subtraction])
+        for variant in (VARIANT_A, VARIANT_B):
+            for lo in (self.addition, self.subtraction):
+                unit.add_question(make_question(variant + lo.id), variant, [lo])
+        return channel, unit, lesson
+
+    def _add_exercise(self, parent, source_id, *tags):
+        exercise = ExerciseNode(
+            source_id, f"Exercise {source_id}", licenses.PUBLIC_DOMAIN
+        )
+        for index, los in enumerate(tags):
+            exercise.add_question(
+                make_question(f"{source_id}-q{index}"), learning_objectives=los
             )
+        parent.add_child(exercise)
+        return exercise
 
-        # Validate assessment_objectives keys match hex-uuid pattern
-        for assessment_id in result["assessment_objectives"].keys():
-            assert re.match(hex_uuid_pattern, assessment_id), (
-                f"Assessment ID '{assessment_id}' doesn't match schema pattern {hex_uuid_pattern}"
-            )
+    def _processed_options(self, channel, unit):
+        manager = ChannelManager(channel)
+        manager.validate()
+        manager.process_tree()
+        return json.loads(unit.to_dict()["extra_fields"])["options"]
 
-        # Validate lesson_objectives keys match hex-uuid pattern
-        for lesson_id in result["lesson_objectives"].keys():
-            assert re.match(hex_uuid_pattern, lesson_id), (
-                f"Lesson ID '{lesson_id}' doesn't match schema pattern {hex_uuid_pattern}"
-            )
+    def _assert_matches_schema(self, options):
+        properties = learning_objectives.SCHEMA["properties"]
+        jsonschema.validate(
+            {key: options[key] for key in properties if key in options},
+            learning_objectives.SCHEMA,
+        )
+
+    def test_unit_lists_only_tagged_questions(self):
+        channel, unit, lesson = self._build_unit()
+        tagged = self._add_exercise(
+            lesson, "tagged", [self.addition], [self.addition, self.subtraction]
+        )
+        partly_tagged = self._add_exercise(lesson, "partly", None, [self.subtraction])
+        self._add_exercise(lesson, "untagged", None)
+
+        options = self._processed_options(channel, unit)
+
+        assert options["exercise_objectives"] == {
+            tagged.get_node_id().hex: {
+                make_question("tagged-q0").assessment_id: [self.addition.id],
+                make_question("tagged-q1").assessment_id: [
+                    self.addition.id,
+                    self.subtraction.id,
+                ],
+            },
+            partly_tagged.get_node_id().hex: {
+                make_question("partly-q1").assessment_id: [self.subtraction.id],
+            },
+        }
+        self._assert_matches_schema(options)
+
+    def test_unit_without_tagged_questions_has_no_exercise_objectives(self):
+        channel, unit, lesson = self._build_unit()
+        self._add_exercise(lesson, "untagged", None)
+
+        options = self._processed_options(channel, unit)
+
+        assert "exercise_objectives" not in options
+        self._assert_matches_schema(options)
+
+    def test_unit_leaves_out_exercise_that_failed(self, monkeypatch):
+        monkeypatch.setattr(config, "STRICT", False)
+        channel, unit, lesson = self._build_unit()
+        self._add_exercise(lesson, "failed", [self.unassigned])
+        valid = self._add_exercise(lesson, "valid", [self.addition])
+
+        options = self._processed_options(channel, unit)
+
+        assert list(options["exercise_objectives"]) == [valid.get_node_id().hex]
+
+    @pytest.mark.parametrize("los", [[], ["Understand addition"]])
+    def test_add_question_rejects_invalid_learning_objectives(self, los):
+        exercise = ExerciseNode("ex-1", "Sums", licenses.PUBLIC_DOMAIN)
+        with pytest.raises(InvalidNodeException, match="(?i)Sums.*ex-1.*objective"):
+            exercise.add_question(make_question("q1"), learning_objectives=los)
+        assert exercise.questions == []
+
+    def test_rejects_objective_not_assigned_to_lesson(self):
+        channel, _, lesson = self._build_unit()
+        self._add_exercise(lesson, "ex-1", [self.unassigned])
+        with pytest.raises(
+            InvalidNodeException,
+            match="ex-1.*'Understand multiplication' is not assigned to lesson lesson-1",
+        ):
+            ChannelManager(channel).validate()
+
+    @pytest.mark.parametrize("parent_class", [TopicNode, LessonNode])
+    def test_rejects_tagged_exercise_outside_a_unit(self, parent_class):
+        channel, _, _ = self._build_unit()
+        parent = parent_class(source_id="parent", title="Parent")
+        channel.add_child(parent)
+        self._add_exercise(parent, "ex-1", [self.addition])
+        with pytest.raises(
+            InvalidNodeException, match="ex-1.*must be in a lesson inside a unit"
+        ):
+            ChannelManager(channel).validate()

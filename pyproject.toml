@@ -63,6 +63,7 @@ test = [
     "pytest-timeout==2.4.0",
     "vcrpy==8.5.0; python_version >='3.10'",
     "mock==5.2.0",
+    "jsonschema==4.26.0",
     "pysocks==1.7.1",
 ]
 dev = [
