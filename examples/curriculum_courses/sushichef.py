@@ -7,6 +7,7 @@ This script loads course content from content.json and creates a channel with:
 - Each course has 3 units with 3 lessons per unit
 - Each lesson has a KPUB document and an exercise
 - Each unit has pre/post test questions with learning objectives
+- Exercise questions are tagged with learning objectives, except in one exercise
 
 Run with:
     python sushichef.py --token=YOUR_TOKEN_HERE
@@ -146,7 +147,7 @@ class CurriculumCoursesChef(SushiChef):
 
         # Add lessons with their associated learning objectives
         for lesson_data in unit_data["lessons"]:
-            lesson = self._build_lesson(lesson_data, license)
+            lesson = self._build_lesson(lesson_data, license, learning_objectives)
             # Get the LearningObjective objects for this lesson
             lesson_los = [
                 learning_objectives[i]
@@ -164,7 +165,7 @@ class CurriculumCoursesChef(SushiChef):
 
         return unit
 
-    def _build_lesson(self, lesson_data, license):
+    def _build_lesson(self, lesson_data, license, learning_objectives):
         """Build a LessonNode with content document and exercise."""
         lesson = LessonNode(
             source_id=lesson_data["source_id"],
@@ -187,20 +188,26 @@ class CurriculumCoursesChef(SushiChef):
         lesson.add_child(doc_node)
 
         # Add exercise node with practice questions
-        questions = [create_question(q) for q in lesson_data["exercise_questions"]]
+        exercise_questions = lesson_data["exercise_questions"]
         exercise = ExerciseNode(
             source_id=f"{lesson_data['source_id']}-exercise",
             title=f"{lesson_data['title']} - Practice",
             license=license,
             language="en",
-            questions=questions,
             exercise_data={
                 "mastery_model": "m_of_n",
-                "m": min(3, len(questions)),
-                "n": len(questions),
+                "m": min(3, len(exercise_questions)),
+                "n": len(exercise_questions),
                 "randomize": True,
             },
         )
+        for q_data in exercise_questions:
+            question_los = None
+            if "lo_index" in q_data:
+                question_los = [learning_objectives[q_data["lo_index"]]]
+            exercise.add_question(
+                create_question(q_data), learning_objectives=question_los
+            )
         lesson.add_child(exercise)
 
         return lesson
