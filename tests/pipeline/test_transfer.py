@@ -1,5 +1,6 @@
 import base64
 import copy
+import http.client
 import io
 import json
 import logging
@@ -968,7 +969,7 @@ def test_download_stage_skips_video_missing_subtitle_language(fake_video_site, c
         (r.levelname, r.getMessage())
         for r in caplog.records
         if r.levelno >= logging.WARNING
-    ] == [("WARNING", "\tNo en subtitles at https://vimeo.com/76979882")]
+    ] == [("WARNING", "\thttps://vimeo.com/76979882: No en subtitles")]
 
 
 YOUTUBE_URL = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
@@ -1053,7 +1054,7 @@ def test_download_stage_skips_failed_youtube_subtitle(dl, caplog):
 
 
 def test_download_stage_fails_youtube_subtitle_only_missing_language():
-    with pytest.raises(ExpectedFileException, match="No en subtitles at"):
+    with pytest.raises(ExpectedFileException, match="^No en subtitles$"):
         _download_youtube(
             _fake_yt_dlp_download, _video_info(YOUTUBE_URL, "fr"), video=False
         )
@@ -1251,6 +1252,24 @@ def test_disk_transfer_rejects_extensionless_path(tmp_path):
         DiskResourceHandler().execute(str(source), skip_cache=True)
 
 
+@pytest.mark.skipif(platform == "win32", reason="chmod 0 leaves files readable")
+@pytest.mark.parametrize(
+    "cached, as_uri", [(False, False), (True, False), (False, True)]
+)
+def test_disk_transfer_unreadable_file_names_the_permission_error(
+    tmp_path, cached, as_uri
+):
+    source = tmp_path / "my secret.pdf"
+    source.write_bytes(b"%PDF-1.4\n")
+    path = source.as_uri() if as_uri else str(source)
+    handler = DiskResourceHandler()
+    if cached:
+        handler.execute(path)
+    source.chmod(0)
+    with pytest.raises(ExpectedFileException, match="^Permission denied$"):
+        handler.execute(path)
+
+
 def test_disk_transfer_recopies_edited_file(tmp_path):
     source = tmp_path / "notes.txt"
     handler = DownloadStageHandler()
@@ -1439,6 +1458,89 @@ def test_render_page_missing_binary_raises_singlefilerendererror():
         ):
             with pytest.raises(singlefile.SingleFileRenderError, match="single-file"):
                 singlefile.render_page("https://spa.example/", tmpdir)
+
+
+@pytest.mark.parametrize(
+    "error, reason",
+    [
+        (
+            # single-file-cli 2.43.1's format for a page it could not capture.
+            subprocess.CalledProcessError(
+                1,
+                ["single-file"],
+                b"Unreachable URL: https://broken.example/caf%C3%A9 "
+                b"[2027-01-01T00:00:00.000Z] URL: https://broken.example/caf\xc3\xa9 "
+                b"Error: Unreachable URL: https://broken.example/caf%C3%A9\n"
+                b"Stack: Error: Unreachable URL: https://broken.example/caf%C3%A9\n"
+                b"    at capturePage (cdp.js:1:1)\n",
+            ),
+            "Unreachable URL",
+        ),
+        (
+            subprocess.CalledProcessError(
+                1,
+                ["single-file"],
+                b"file:///lib/single-file-cli/polyfill.js:145\n\tthrow new Error(x);\n"
+                b"\t^\n\nError: WebSocket is not available\n    at ModuleJob.run\n",
+            ),
+            "Error: WebSocket is not available",
+        ),
+        (
+            subprocess.TimeoutExpired(["single-file", "/tmp/x/index.html"], 120),
+            "single-file timed out after 120s",
+        ),
+    ],
+    ids=["page", "node-crash", "timeout"],
+)
+def test_failed_render_gives_a_one_line_cause(error, reason):
+    with (
+        patch("ricecooker.utils.singlefile.subprocess.check_output", side_effect=error),
+        pytest.raises((ExpectedFileException, InvalidFileException)) as excinfo,
+    ):
+        SingleFileRenderHandler().execute("https://broken.example/café")
+    assert str(excinfo.value) == reason
+
+
+def test_google_drive_dropped_download_fails_the_file():
+    pytest.importorskip("googleapiclient")
+    reset = ConnectionResetError(104, "Connection reset by peer")
+    assert _drive_failure(download=reset) == "Connection reset by peer"
+    truncated = http.client.IncompleteRead(b"", 993)
+    reason = "IncompleteRead(0 bytes read, 993 more expected)"
+    assert _drive_failure(download=truncated) == reason
+    assert _drive_failure(metadata=truncated) == reason
+
+
+def test_google_drive_api_error_gives_only_its_message():
+    errors = pytest.importorskip("googleapiclient.errors")
+    httplib2 = pytest.importorskip("httplib2")
+    error = errors.HttpError(
+        httplib2.Response({"status": 403}),
+        b'{"error": {"message": "This file is too large to be exported.",'
+        b' "errors": [{"reason": "exportSizeLimitExceeded"}]}}',
+        uri="https://www.googleapis.com/drive/v3/files/ID/export",
+    )
+    assert _drive_failure(download=error) == (
+        "HTTP 403 This file is too large to be exported."
+    )
+
+
+def _drive_failure(metadata=None, download=None):
+    handler = GoogleDriveHandler()
+    handler._drive_service = MagicMock()
+    handler._drive_service.files().get().execute.configure_mock(
+        side_effect=metadata,
+        return_value={"name": "slides.pdf", "mimeType": "application/pdf"},
+    )
+    with (
+        patch(
+            "googleapiclient.http.MediaIoBaseDownload.next_chunk",
+            side_effect=download,
+        ),
+        pytest.raises(InvalidFileException) as excinfo,
+    ):
+        handler.execute("https://drive.google.com/file/d/dropped/view")
+    return str(excinfo.value)
 
 
 class _FakeHeadResponse:

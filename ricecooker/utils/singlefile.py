@@ -1,5 +1,8 @@
 import os
+import re
 import subprocess
+
+from ricecooker.utils.failures import failure_reason
 
 INSTALL_HINT = (
     "single-file binary not found. Install it with "
@@ -7,9 +10,32 @@ INSTALL_HINT = (
     "see docs/installation.md"
 )
 
+# single-file-cli 2.43.1 reports each page it fails to save as
+# "<message> [<ISO date>] URL: <url> Error: <message>", then a stack trace. Node
+# prints an uncaught error below the source line that threw it.
+PAGE_ERROR = re.compile(r"\[\S+\] URL: (\S+) Error: (.+)")
+UNREACHABLE_URL = re.compile(r"(Unreachable URL): \S+")
+UNCAUGHT_ERROR = re.compile(r"^\w*Error: .+", re.MULTILINE)
+
 
 class SingleFileRenderError(Exception):
     """Raised when the ``single-file`` binary fails to render a page."""
+
+
+def _render_cause(error, url, output_dir):
+    output = error.output.decode("utf-8", "replace")
+    output = output.replace(output_dir + os.sep, "")
+    page = PAGE_ERROR.search(output)
+    if page:
+        failed_url, cause = page.groups()
+        if failed_url.rstrip("/") != url.rstrip("/"):
+            cause = f"{failed_url}: {cause}"
+        return UNREACHABLE_URL.sub(r"\1", cause).strip()
+    uncaught = UNCAUGHT_ERROR.search(output)
+    if uncaught:
+        return uncaught.group().strip()
+    lines = output.strip().splitlines()
+    return lines[0] if lines else failure_reason(error)
 
 
 def render_page(
@@ -29,8 +55,8 @@ def render_page(
     The entry page is written to ``<output_dir>/index.html``; when
     ``crawl_max_depth > 1`` additional pages are followed and written alongside
     it. Returns the entry path. Raises :class:`SingleFileRenderError` on a
-    non-zero exit, a missing binary, a timeout, or if no ``index.html`` is
-    produced.
+    non-zero exit, a missing binary, or if no ``index.html`` is produced, and
+    :class:`subprocess.TimeoutExpired` after ``timeout`` seconds.
 
     To capture pages behind a login wall, pass ``browser_cookies_file`` (a
     cookies file in Netscape or JSON format exported from an authenticated
@@ -65,12 +91,8 @@ def render_page(
     except FileNotFoundError:
         raise SingleFileRenderError(INSTALL_HINT)
     except subprocess.CalledProcessError as e:
-        raise SingleFileRenderError("{}: {}".format(e, e.output))
-    except subprocess.TimeoutExpired as e:
-        raise SingleFileRenderError(str(e))
+        raise SingleFileRenderError(_render_cause(e, url, output_dir)) from e
 
     if not os.path.exists(index_path):
-        raise SingleFileRenderError(
-            "single-file produced no index.html in {}".format(output_dir)
-        )
+        raise SingleFileRenderError("single-file produced no index.html")
     return index_path

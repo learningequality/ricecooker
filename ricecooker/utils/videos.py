@@ -3,7 +3,6 @@ import logging
 import os
 import re
 import shutil
-import signal
 import struct
 import subprocess
 import threading
@@ -15,6 +14,7 @@ from typing import Tuple
 
 from le_utils.constants import format_presets
 
+from .failures import failure_reason
 from .images import ThumbnailGenerationError
 
 LOGGER = logging.getLogger("VideoResource")
@@ -154,15 +154,16 @@ def extract_thumbnail_from_video(fpath_in, fpath_out, overwrite=False):
                 "format=duration",
                 "-of",
                 "default=noprint_wrappers=1:nokey=1",
-                "-loglevel",
-                "panic",
                 str(fpath_in),
             ],
             stdin=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
             timeout=PROBE_TIMEOUT,
         )
 
-        midpoint = float(re.search("\\d+\\.\\d+", str(result)).group()) / 2
+        midpoint = float(re.search("\\d+\\.\\d+", result).group()) / 2
         # scale parameters are from https://trac.ffmpeg.org/wiki/Scaling
         scale = "scale=400:225:force_original_aspect_ratio=decrease,pad=400:225:(ow-iw)/2:(oh-ih)/2"
         command = [
@@ -181,20 +182,22 @@ def extract_thumbnail_from_video(fpath_in, fpath_out, overwrite=False):
             "1",
             "-q:v",
             "2",
-            "-loglevel",
-            "panic",
+            "-v",
+            "error",
             str(fpath_out),
         ]
         subprocess.check_output(
             command,
             stdin=subprocess.DEVNULL,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
             timeout=PROBE_TIMEOUT,
         )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-        raise ThumbnailGenerationError("{}: {}".format(e, e.output))
-    except OSError as e:
-        raise ThumbnailGenerationError(str(e))
+    except subprocess.CalledProcessError as e:
+        raise ThumbnailGenerationError(ffmpeg_encode_cause(e, str(fpath_in))) from e
+    except (subprocess.TimeoutExpired, OSError) as e:
+        raise ThumbnailGenerationError(failure_reason(e, str(fpath_in))) from e
     except AttributeError:
         raise ThumbnailGenerationError(
             "No suitable frame for thumbnail generation was found"
@@ -478,11 +481,7 @@ def ffmpeg_cause(stderr, file_path):
 
 def ffmpeg_encode_cause(error, file_path, decode_errors=""):
     if error.returncode < 0:
-        try:
-            signal_name = signal.Signals(-error.returncode).name
-        except ValueError:
-            signal_name = f"signal {-error.returncode}"
-        return f"ffmpeg killed by {signal_name}"
+        return failure_reason(error)
     known = {_clean_line(line, file_path) for line in decode_errors.splitlines()}
     lines = [
         _clean_line(line, file_path)
@@ -490,7 +489,7 @@ def ffmpeg_encode_cause(error, file_path, decode_errors=""):
         if line.strip()
     ]
     if not lines:
-        return f"ffmpeg exited with status {error.returncode}"
+        return failure_reason(error)
     # ffmpeg closes with teardown errors; the first new line is the cause.
     return next((line for line in lines if line not in known), lines[0])
 

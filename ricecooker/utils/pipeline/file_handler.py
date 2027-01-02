@@ -19,6 +19,7 @@ from typing import Union
 from ricecooker import config
 from ricecooker.utils.caching import get_cache_data
 from ricecooker.utils.caching import set_cache_data
+from ricecooker.utils.failures import failure_reason
 from ricecooker.utils.paths import extract_path_ext
 from ricecooker.utils.storage import copy_file_to_storage
 
@@ -183,14 +184,12 @@ class FileHandler(Handler):
         Context manager that provides a file handle to write to and handles copying to storage.
         """
         with DualModeTemporaryFile(ext=extension) as tempf:
-            try:
-                yield tempf
-            finally:
-                tempf.flush()
-                if not tempf.file_not_empty():
-                    raise InvalidFileException(
-                        f"File with extension {extension} failed to write (corrupted)."
-                    )
+            yield tempf
+            tempf.flush()
+            if not tempf.file_not_empty():
+                raise InvalidFileException(
+                    f"File with extension {extension} failed to write (corrupted)."
+                )
             filename = copy_file_to_storage(tempf.name, ext=extension)
             self._output_path = config.get_storage_path(filename)
 
@@ -309,11 +308,9 @@ class FileHandler(Handler):
                 config.LOGGER.error(
                     f"\tFailed {self.STAGE} for {path} with kwargs {kwargs}"
                 )
-                raise ExpectedFileException(str(e) or type(e).__name__) from e
+                raise ExpectedFileException(failure_reason(e, path)) from e
             except subprocess.TimeoutExpired as e:
-                raise InvalidFileException(
-                    f"{e.cmd[0]} timed out after {e.timeout}s"
-                ) from e
+                raise InvalidFileException(failure_reason(e)) from e
 
             output_path = self._output_path or path
 

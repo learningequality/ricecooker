@@ -45,6 +45,7 @@ from ricecooker.utils.audio import AudioEncoding
 from ricecooker.utils.audio import compress_audio
 from ricecooker.utils.caching import generate_key
 from ricecooker.utils.encodings import parse_xml
+from ricecooker.utils.failures import last_line
 from ricecooker.utils.images import pdfinfo_pages_unparseable
 from ricecooker.utils.images import resize_image
 from ricecooker.utils.imscp import collapse_single_children
@@ -99,11 +100,6 @@ from .file_handler import ExtensionMatchingHandler
 from .file_handler import StageHandler
 
 CONVERTIBLE_FORMATS = {p.id: p.convertible_formats for p in format_presets.PRESETLIST}
-
-
-def _last_line(text):
-    lines = text.strip().splitlines()
-    return lines[-1] if lines else "unknown error"
 
 
 def _pandoc_error_detail(stderr, src, returncode):
@@ -225,23 +221,15 @@ class MediaCompressionHandler(ExtensionMatchingHandler):
         try:
             with self.write_file(extension) as temp_outfile:
                 yield temp_outfile
-        except InvalidFileException as e:
-            if e.__context__ is None:
-                raise
-            error = e.__context__
         except tuple(self.HANDLED_EXCEPTIONS) as e:
-            error = e
-        else:
-            return
-        if isinstance(error, tuple(self.HANDLED_EXCEPTIONS)):
             decode_errors = ""
             with suppress(OSError):
                 decode_errors = self.verify(path)
-            if isinstance(error.__cause__, subprocess.CalledProcessError):
-                raise type(error)(
-                    ffmpeg_encode_cause(error.__cause__, path, decode_errors)
-                ) from error.__cause__
-        raise error
+            if isinstance(e.__cause__, subprocess.CalledProcessError):
+                raise type(e)(
+                    ffmpeg_encode_cause(e.__cause__, path, decode_errors)
+                ) from e.__cause__
+            raise
 
 
 class VideoCompressionHandler(MediaCompressionHandler):
@@ -980,7 +968,7 @@ class PDFValidationHandler(ExtensionMatchingHandler):
             # Every poppler version (21.11-26.12) exits 99 with empty stdout on a zero-page PDF.
             if "Invalid page count 0" in str(e):
                 raise InvalidFileException("PDF has no pages")
-            error = f"PDF did not pass validation: {_last_line(str(e))}"
+            error = f"PDF did not pass validation: {last_line(str(e))}"
             if not pdfinfo_pages_unparseable(e):
                 raise InvalidFileException(error)
         except PDFPopplerTimeoutError:

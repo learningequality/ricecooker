@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from io import BytesIO
 
 import ebooklib.epub
@@ -12,9 +13,12 @@ from pdf2image.exceptions import PDFPageCountError
 from PIL import Image
 from PIL import ImageCms
 from PIL import ImageOps
+from PIL import UnidentifiedImageError
 from pypdf import PdfReader
 from pypdf import PdfWriter
 
+from .failures import failure_reason
+from .failures import last_line
 from .thumbscropping import scale_and_crop
 from .zip import find_html_entrypoint
 
@@ -88,12 +92,28 @@ def _to_srgb(image, icc_profile):
 ################################################################################
 
 
+@contextmanager
+def _thumbnail_errors(path):
+    try:
+        yield
+    except ThumbnailGenerationError:
+        raise
+    except PDFPageCountError as e:
+        # pdf2image puts pdfinfo's whole stderr in the message.
+        reason = last_line(str(e)).replace(path, "the file")
+        raise ThumbnailGenerationError(reason) from e
+    except UnidentifiedImageError as e:
+        raise ThumbnailGenerationError("not a recognized image") from e
+    except Exception as e:
+        raise ThumbnailGenerationError(failure_reason(e, path)) from e
+
+
 def create_image_from_epub(epubfile, fpath_out, crop=None):
     """
     Generate a thumbnail image from `epubfile` and save it to `fpath_out`.
     Raises ThumbnailGenerationError if thumbnail extraction fails.
     """
-    try:
+    with _thumbnail_errors(epubfile):
         book = ebooklib.epub.read_epub(epubfile)
         # 1. try to get cover image from book metadata (content.opf)
         cover_item = None
@@ -110,9 +130,7 @@ def create_image_from_epub(epubfile, fpath_out, crop=None):
             # 2. fallback to get first image in the ePub file
             images = list(book.get_items_of_type(ebooklib.ITEM_IMAGE))
             if not images:
-                raise ThumbnailGenerationError(
-                    "ePub file {} contains no images.".format(epubfile)
-                )
+                raise ThumbnailGenerationError("the ePub contains no images")
             # TODO: get largest image of the bunch
             image_data = BytesIO(images[0].get_content())
 
@@ -120,8 +138,6 @@ def create_image_from_epub(epubfile, fpath_out, crop=None):
         im = Image.open(image_data)
         im = scale_and_crop_thumbnail(im, crop=crop)
         im.save(fpath_out)
-    except Exception as e:
-        raise ThumbnailGenerationError("Fail on ePub {} {}".format(epubfile, e))
 
 
 def create_image_from_zip(htmlfile, fpath_out, crop="smart"):
@@ -131,7 +147,7 @@ def create_image_from_zip(htmlfile, fpath_out, crop="smart"):
     """
     biggest_name = None
     size = 0
-    try:
+    with _thumbnail_errors(htmlfile):
         with zipfile.ZipFile(htmlfile, "r") as zf:
             # get the biggest (most pixels) image in the zip
             image_exts = ["png", "PNG", "jpeg", "JPEG", "jpg", "JPG"]
@@ -148,17 +164,13 @@ def create_image_from_zip(htmlfile, fpath_out, crop="smart"):
                                 biggest_name = filename
                                 size = img_size
             if biggest_name is None:
-                raise ThumbnailGenerationError(
-                    "HTML5 zip file {} contains no images.".format(htmlfile)
-                )
+                raise ThumbnailGenerationError("the zip contains no images")
             with zf.open(biggest_name) as fhandle:
                 image_data = fhandle.read()
                 with BytesIO(image_data) as bhandle:
                     img = Image.open(bhandle)
                     img = scale_and_crop_thumbnail(img, crop=crop)
                     img.save(fpath_out)
-    except Exception as e:
-        raise ThumbnailGenerationError("Fail on zip {} {}".format(htmlfile, e))
 
 
 CHROMIUM_BINARY_NAMES = [
@@ -190,16 +202,14 @@ def create_image_from_zip_screenshot(htmlfile, fpath_out, crop="smart"):
     binary = find_chromium_binary()
     if binary is None:
         raise ChromiumUnavailableError("No Chromium/Chrome binary found.")
-    try:
+    with _thumbnail_errors(htmlfile):
         with (
             tempfile.TemporaryDirectory() as temp_dir,
             zipfile.ZipFile(htmlfile, "r") as zf,
         ):
             entry = find_html_entrypoint(zf.namelist())
             if entry is None:
-                raise ThumbnailGenerationError(
-                    "HTML5 zip file {} contains no HTML entry point.".format(htmlfile)
-                )
+                raise ThumbnailGenerationError("the zip contains no HTML entry point")
             zf.extractall(temp_dir)
             entry_abspath = os.path.join(temp_dir, *entry.split("/"))
             profile_dir = os.path.join(temp_dir, "_chromium_profile")
@@ -220,20 +230,12 @@ def create_image_from_zip_screenshot(htmlfile, fpath_out, crop="smart"):
             ]
             subprocess.run(cmd, capture_output=True, timeout=60, check=True)
             if not os.path.exists(shot_path):
-                raise ThumbnailGenerationError(
-                    "Chromium produced no screenshot for {}.".format(htmlfile)
-                )
+                raise ThumbnailGenerationError("Chromium produced no screenshot")
             img = Image.open(shot_path)
             if img.getcolors(1) is not None:
-                raise ThumbnailGenerationError(
-                    "Chromium rendered a blank page for {}.".format(htmlfile)
-                )
+                raise ThumbnailGenerationError("Chromium rendered a blank page")
             img = scale_and_crop_thumbnail(img, crop=crop)
             img.save(fpath_out)
-    except ThumbnailGenerationError:
-        raise
-    except Exception as e:
-        raise ThumbnailGenerationError("Fail on zip {} {}".format(htmlfile, e))
 
 
 def pdfinfo_pages_unparseable(error):
@@ -272,14 +274,12 @@ def create_image_from_pdf_page(fpath_in, fpath_out, page_number=0, crop=None):
     """
     Create an image from the pdf at fpath_in and write result to fpath_out.
     """
-    try:
+    with _thumbnail_errors(fpath_in):
         assert fpath_in.endswith("pdf"), "File must be in pdf format"
         page = _render_pdf_page(fpath_in, page_number)
         # resize
         page = scale_and_crop_thumbnail(page, zoom=10, crop=crop)
         page.save(fpath_out, "PNG")
-    except Exception as e:
-        raise ThumbnailGenerationError("Fail on PDF {} {}".format(fpath_in, e))
 
 
 # TILED THUMBNAILS FOR TOPIC NODES (FOLDERS)

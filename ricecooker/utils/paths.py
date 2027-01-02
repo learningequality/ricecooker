@@ -86,7 +86,7 @@ def extract_path_ext(path, default_ext=None):
     if not ext and default_ext:
         ext = default_ext
     if not ext:
-        raise ValueError("No extension in path {} and default_ext is None".format(path))
+        raise ValueError("No extension in path and default_ext is None")
     return ext.lower()
 
 
