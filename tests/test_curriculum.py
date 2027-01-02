@@ -679,6 +679,20 @@ class TestUnitNodeSerialization:
         assert "lesson_objectives" in options
         assert len(options["lesson_objectives"]) == 1
 
+    def test_to_dict_keeps_objectives_of_lesson_with_truncated_source_id(self):
+        unit, lo, lesson = self._create_valid_unit_with_parent_chain()
+        long_lesson = LessonNode(source_id="x" * 250, title="Lesson 2")
+        unit.add_child(long_lesson, [lo])
+        channel = unit.parent.parent
+
+        ChannelManager(channel).truncate_fields(channel)
+
+        options = json.loads(unit.to_dict()["extra_fields"])["options"]
+        assert options["lesson_objectives"] == {
+            lesson.get_node_id().hex: [lo.id],
+            long_lesson.get_node_id().hex: [lo.id],
+        }
+
 
 class TestExerciseObjectives:
     addition = LearningObjective("Understand addition")

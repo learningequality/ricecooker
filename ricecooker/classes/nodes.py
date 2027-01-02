@@ -1856,6 +1856,13 @@ class UnitNode(_CurriculumNode):
     def get_questions(self):
         return [q for q, _, _ in self.test_questions]
 
+    def truncate_fields(self):
+        super().truncate_fields()
+        self.lesson_objectives = {
+            source_id[: config.MAX_SOURCE_ID_LENGTH]: los
+            for source_id, los in self.lesson_objectives.items()
+        }
+
     def process_files(self):
         downloaded = super().process_files()
         self.test_questions = [
