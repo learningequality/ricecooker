@@ -39,7 +39,7 @@ from .questions import QTIQuestion
 from .questions import VARIANT_A
 from .questions import VARIANT_B
 
-MASTERY_MODELS = [id for id, name in exercises.MASTERY_MODELS]
+MASTERY_MODELS = (*exercises.RESOURCE_MASTERY_MODELS, exercises.PRE_POST_TEST)
 FIXED_MASTERY_VALUES = {
     exercises.NUM_CORRECT_IN_A_ROW_10: 10,
     exercises.NUM_CORRECT_IN_A_ROW_5: 5,

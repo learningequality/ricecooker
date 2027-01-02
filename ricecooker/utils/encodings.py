@@ -70,7 +70,7 @@ _MIMETYPE_EXTENSIONS = {
     "image/palm": ("palm",),
     "image/pcx": ("pcx",),
     "image/sgi": ("sgi", "rgb", "rgba", "bw"),
-    "image/svg+xml": ("svg",),
+    "image/svg": ("svg",),
     "image/tiff": ("tiff", "tif"),
     "image/vnd.adobe.photoshop": ("psd",),
     "image/vnd.microsoft.icon": ("ico",),
