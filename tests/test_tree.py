@@ -2756,6 +2756,9 @@ def _fake_youtube_download(self, name, info, subtitle=False, test=False):
             ContentNode, ["yue"], False, False, None, [], [None], id="unmapped_yue"
         ),
         pytest.param(
+            ContentNode, ["swa"], False, False, None, ["swa"], [], id="deprecated_sw"
+        ),
+        pytest.param(
             VideoNode, ["en"], False, False, None, ["en"], [], id="video_node_en"
         ),
         pytest.param(
@@ -2814,6 +2817,7 @@ def test_upload_youtube_uri_with_subtitle_languages(
     channel.add_child(node)
     info = _video_info(url, "en")
     info["subtitles"]["yue"] = info["subtitles"]["en"]
+    info["subtitles"]["sw"] = info["subtitles"]["en"]
     failed_files = []
     with (
         fake_extractors({YoutubeIE: info}),

@@ -39,7 +39,7 @@ from .questions import QTIQuestion
 from .questions import VARIANT_A
 from .questions import VARIANT_B
 
-MASTERY_MODELS = [id for id, name in exercises.MASTERY_MODELS]
+MASTERY_MODELS = (*exercises.RESOURCE_MASTERY_MODELS, exercises.PRE_POST_TEST)
 FIXED_MASTERY_VALUES = {
     exercises.NUM_CORRECT_IN_A_ROW_10: 10,
     exercises.NUM_CORRECT_IN_A_ROW_5: 5,
@@ -565,6 +565,16 @@ class Node(object):
             question.validate()
         except InvalidQuestionException as e:
             self._validate_values(True, f"question {question.source_id}: {e}")
+
+    def _validate_learning_objectives(self, learning_objectives):
+        """Validate that all items are valid LearningObjective instances."""
+        if not learning_objectives:
+            raise InvalidNodeException("Must have at least one learning objective")
+        for lo in learning_objectives:
+            if not isinstance(lo, LearningObjective):
+                raise InvalidNodeException(
+                    f"Expected LearningObjective, got {type(lo).__name__}"
+                )
 
     def infer_learning_activities(self):
         # learning_activities can be set to a default based on the kind if not provided directly
@@ -1494,6 +1504,7 @@ class ExerciseNode(ContentNode):
     Attributes:
         questions ([<Question>]): list of question objects for node (optional)
         exercise_data ({mastery_model:str, randomize:bool, m:int, n:int}): data on mastery requirements (optional)
+        question_objectives (dict): mapping of assessment_id to list of LearningObjective
 
     See ContentNode for inherited attributes.
     """
@@ -1503,6 +1514,7 @@ class ExerciseNode(ContentNode):
 
     def __init__(self, *args, questions=None, exercise_data=None, **kwargs):
         self.questions = questions or []
+        self.question_objectives = {}
 
         # Set mastery model defaults if none provided
         if not exercise_data:
@@ -1524,12 +1536,54 @@ class ExerciseNode(ContentNode):
             len(self.questions), "question" if len(self.questions) == 1 else "questions"
         )
 
-    def add_question(self, question):
+    def add_question(self, question, learning_objectives=None):
         """add_question: adds question to question list
-        Args: question to add to list
+        Args:
+            question: question to add to list
+            learning_objectives: list of LearningObjective instances the question
+                covers, all assigned to the lesson containing the exercise (optional)
         Returns: None
         """
+        if learning_objectives is not None:
+            try:
+                self._validate_learning_objectives(learning_objectives)
+            except InvalidNodeException as e:
+                raise InvalidNodeException(f"{self}: {e}") from e
+            self.question_objectives[question.assessment_id] = learning_objectives
         self.questions += [question]
+
+    def get_tagged_questions(self):
+        """Returns: list of (question, learning_objectives) tuples, without untagged questions"""
+        return [
+            (q, self.question_objectives[q.assessment_id])
+            for q in self.questions
+            if q.assessment_id in self.question_objectives
+        ]
+
+    def _validate(self):
+        super()._validate()
+        self._validate_question_objectives()
+
+    def _validate_question_objectives(self):
+        tagged_questions = self.get_tagged_questions()
+        if not tagged_questions:
+            return
+        lesson = self.parent
+        self._validate_values(
+            not isinstance(lesson, LessonNode)
+            or not isinstance(lesson.parent, UnitNode),
+            "An exercise with tagged questions must be in a lesson inside a unit",
+        )
+        lesson_los = {
+            lo.id for lo in lesson.parent.lesson_objectives.get(lesson.source_id, [])
+        }
+        for question, los in tagged_questions:
+            for lo in los:
+                self._validate_values(
+                    lo.id not in lesson_los,
+                    f"question {question.source_id}: learning objective '{lo.text}' "
+                    f"is not assigned to lesson {lesson.source_id}",
+                )
 
     def process_files(self):
         """Goes through question fields and replaces image strings
@@ -1764,16 +1818,6 @@ class UnitNode(_CurriculumNode):
         self.test_questions = []  # List of (question, variant, [LOs])
         self.lesson_objectives = {}  # {source_id: [LOs]}
 
-    def _validate_learning_objectives(self, learning_objectives):
-        """Validate that all items are valid LearningObjective instances."""
-        if not learning_objectives:
-            raise InvalidNodeException("Must have at least one learning objective")
-        for lo in learning_objectives:
-            if not isinstance(lo, LearningObjective):
-                raise InvalidNodeException(
-                    f"Expected LearningObjective, got {type(lo).__name__}"
-                )
-
     def add_child(self, node, learning_objectives):
         """
         Add a LessonNode with its associated learning objectives.
@@ -1811,6 +1855,13 @@ class UnitNode(_CurriculumNode):
 
     def get_questions(self):
         return [q for q, _, _ in self.test_questions]
+
+    def truncate_fields(self):
+        super().truncate_fields()
+        self.lesson_objectives = {
+            source_id[: config.MAX_SOURCE_ID_LENGTH]: los
+            for source_id, los in self.lesson_objectives.items()
+        }
 
     def process_files(self):
         downloaded = super().process_files()
@@ -1901,7 +1952,7 @@ class UnitNode(_CurriculumNode):
         # (validation guarantees match with questions)
         all_los = {lo.id: lo for los in self.lesson_objectives.values() for lo in los}
 
-        return {
+        data = {
             "learning_objectives": [lo.to_dict() for lo in all_los.values()],
             "assessment_objectives": {
                 q.assessment_id: [lo.id for lo in los]
@@ -1915,6 +1966,26 @@ class UnitNode(_CurriculumNode):
                 if child.source_id in self.lesson_objectives
             },
         }
+        exercise_objectives = self._get_exercise_objectives()
+        if exercise_objectives:
+            data["exercise_objectives"] = exercise_objectives
+        return data
+
+    def _get_exercise_objectives(self):
+        exercise_objectives = {}
+        for lesson in self.children:
+            for exercise in lesson.children:
+                if not isinstance(exercise, ExerciseNode) or not exercise.valid:
+                    continue
+                question_objectives = {
+                    q.assessment_id: [lo.id for lo in los]
+                    for q, los in exercise.get_tagged_questions()
+                }
+                if question_objectives:
+                    exercise_objectives[exercise.get_node_id().hex] = (
+                        question_objectives
+                    )
+        return exercise_objectives
 
     def to_dict(self):
         """Serialize UnitNode including mastery model and learning objectives in options."""

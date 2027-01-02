@@ -26,7 +26,7 @@ classifiers = [
 ]
 dependencies = [
     "requests>=2.11.1",
-    "le_utils>=0.2.18",
+    "le_utils>=0.3.0",
     "requests_file",
     "beautifulsoup4>=4.6.3,<4.9.0",
     "yt-dlp>=2024.12.23",
@@ -63,6 +63,7 @@ test = [
     "pytest-timeout==2.4.0",
     "vcrpy==8.5.0; python_version >='3.10'",
     "mock==5.2.0",
+    "jsonschema==4.26.0",
     "pysocks==1.7.1",
 ]
 dev = [

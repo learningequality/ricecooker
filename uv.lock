@@ -1008,11 +1008,11 @@ wheels = [
 
 [[package]]
 name = "le-utils"
-version = "0.2.20"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4f/d0/a384dc4bd64ef88d864f31c61eb881faea0db037d75d6db30aa5aeacc0aa/le_utils-0.2.20.tar.gz", hash = "sha256:8dcd641eb61de88cf5081514e32ab6093e82c651ee2a5cc3aec605be4fd7db7c", size = 148937, upload-time = "2026-09-25T16:29:21.16Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/46/0e1ffbb0762310f070198d63b7a82e5df5ca10daaba5ce0c3b66eb463c82/le_utils-0.3.0.tar.gz", hash = "sha256:9972b151ad9d0f2e881ee836aa4c71d9946e47052c60fc4a8a88f6f449b4248d", size = 209946, upload-time = "2027-01-02T01:37:12.658Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/13/d7/4864821db1620b9172290b403d5e08d7ae5a17109dd80875ed2c74ec82e7/le_utils-0.2.20-py3-none-any.whl", hash = "sha256:5bb52dac7162e681da59a833709822e367902fd3257b6ba775f508c497f63bfe", size = 42027, upload-time = "2026-09-25T16:29:19.744Z" },
+    { url = "https://files.pythonhosted.org/packages/06/15/ab88315d78c0b87c68f1984ef615c5309a50ab207ade39c7794d75058db4/le_utils-0.3.0-py3-none-any.whl", hash = "sha256:aaa28fc7a6540d632a59a9cf1b8ef942e4e3b5923e74baeab2633858853a9ab4", size = 41351, upload-time = "2027-01-02T01:37:11.565Z" },
 ]
 
 [[package]]
@@ -2225,6 +2225,7 @@ sentry = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "jsonschema" },
     { name = "mock" },
     { name = "pysocks" },
     { name = "pytest" },
@@ -2243,6 +2244,7 @@ docs = [
     { name = "sphinx-rtd-theme", marker = "python_full_version >= '3.11'" },
 ]
 test = [
+    { name = "jsonschema" },
     { name = "mock" },
     { name = "pysocks" },
     { name = "pytest" },
@@ -2267,7 +2269,7 @@ requires-dist = [
     { name = "html5lib" },
     { name = "langcodes", extras = ["data"], specifier = "==3.5.1" },
     { name = "le-pycaption", specifier = ">=2.2.0a1" },
-    { name = "le-utils", specifier = ">=0.2.18" },
+    { name = "le-utils", specifier = ">=0.3.0" },
     { name = "lxml", specifier = ">=4.9" },
     { name = "pdf2image", specifier = "==1.17.0" },
     { name = "pillow", specifier = "==11.3.0" },
@@ -2283,6 +2285,7 @@ provides-extras = ["google-drive", "sentry"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "jsonschema", specifier = "==4.26.0" },
     { name = "mock", specifier = "==5.2.0" },
     { name = "pysocks", specifier = "==1.7.1" },
     { name = "pytest", specifier = "==9.1.1" },
@@ -2300,6 +2303,7 @@ docs = [
     { name = "sphinx-rtd-theme", marker = "python_full_version >= '3.11'" },
 ]
 test = [
+    { name = "jsonschema", specifier = "==4.26.0" },
     { name = "mock", specifier = "==5.2.0" },
     { name = "pysocks", specifier = "==1.7.1" },
     { name = "pytest", specifier = "==9.1.1" },

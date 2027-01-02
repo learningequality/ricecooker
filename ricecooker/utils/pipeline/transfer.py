@@ -22,6 +22,7 @@ import filetype
 import yt_dlp
 from le_utils.constants import file_formats
 from le_utils.constants import format_presets
+from le_utils.constants import languages
 from requests.exceptions import RequestException
 from yt_dlp.extractor import gen_extractor_classes
 
@@ -490,6 +491,13 @@ class CatchAllWebResourceDownloadHandler(DeclaredExtMixin, WebResourceHandler):
         return ext
 
 
+# YouTube lists captions under the two-letter codes that le_utils has deprecated.
+YOUTUBE_LANGUAGE_CODES = {
+    preferred: deprecated
+    for deprecated, preferred in languages.DEPRECATED_CODES.items()
+}
+
+
 class YouTubeContextMetadata(ContextMetadata):
     download_video: bool = True
     high_resolution: bool = False
@@ -585,7 +593,7 @@ class YoutubeDownloadHandler(WebResourceHandler):
                     "yt_dlp_settings": {
                         "skip_download": True,
                         "writesubtitles": True,
-                        "subtitleslangs": [lang],
+                        "subtitleslangs": [YOUTUBE_LANGUAGE_CODES.get(lang, lang)],
                         "subtitlesformat": "best[ext={}]".format(file_formats.VTT),
                         "quiet": True,
                         "no_warnings": True,
